@@ -15,6 +15,11 @@ const settle=()=>new Promise(resolve=>setImmediate(resolve));
  docListeners.keydown(event({key:'щ',code:'KeyO'}));assert.equal(sent.at(-1).Key,'щ','plain typing keeps the layout character');
  docListeners.keydown(event({key:'ç',code:'KeyC',altKey:true}));
  assert.equal(sent.at(-1).Key,'ç');assert.equal(sent.at(-1).Code,'KeyC');assert.equal(sent.at(-1).Alt,true);
+ context.window.farshmacUpdate({mode:'panels',document:true,panelKeys:false});await settle();
+ const dataMenuKey=event({key:'Enter',code:'Enter',altKey:true});
+ docListeners.keydown(dataMenuKey);assert.equal(dataMenuKey.prevented,true);
+ assert.equal(sent.at(-1).Type,'key');assert.equal(sent.at(-1).Key,'Enter');assert.equal(sent.at(-1).Alt,true,'Option+Enter must reach the editor data menu');
+ context.window.farshmacUpdate({mode:'panels',document:false,panelKeys:true});await settle();
  // Document bookmarks read the digit from the physical key: Shift turns Key into a symbol.
  docListeners.keydown(event({key:'#',code:'Digit3',metaKey:true,shiftKey:true}));
  assert.equal(sent.at(-1).Type,'key');assert.equal(sent.at(-1).Key,'#');assert.equal(sent.at(-1).Code,'Digit3');assert.equal(sent.at(-1).Shift,true);

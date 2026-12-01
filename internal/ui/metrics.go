@@ -115,6 +115,14 @@ func (a *App) openMetrics(launch metricsLaunch) {
 				warnings = append(warnings, ref.Pod+": "+warning)
 			}
 			prefix := ref.Namespace + "/" + ref.Pod
+			if discovery.NVIDIADevices {
+				devices := kube.NewDeviceMetricsReader(c)
+				targets = append(targets, metrics.Target{ID: prefix + "/device-metrics", Name: prefix + " · NVIDIA device usage",
+					Labels: map[string]string{"farshmac_namespace": ref.Namespace, "farshmac_pod": ref.Pod},
+					Fetch: func(ctx context.Context) ([]byte, error) {
+						return devices.Pod(ctx, ref, discovery.PodUID, filters[prefix]...)
+					}})
+			}
 			for _, ep := range discovery.Endpoints {
 				endpoint := ep
 				if ref.Container != "" && ep.Owner != "" && ep.Owner != ref.Container {
@@ -148,7 +156,11 @@ func (a *App) openMetrics(launch metricsLaunch) {
 		} else if launch.Ref.Container != "" {
 			title += " / " + launch.Ref.Container
 		}
-		session := metrics.NewSession(title, targets, warnings, cleanup)
+		newSession := metrics.NewSession
+		if launch.Text {
+			newSession = metrics.NewQuickSession
+		}
+		session := newSession(title, targets, warnings, cleanup)
 		session.SetReferenceVisibility(singleContainer)
 		adopted := false
 		return func() {

@@ -11,13 +11,17 @@ func (s *Session) backfillHistory(index int, target Target, frames []HistoryFram
 	s.mu.Lock()
 	interval := s.interval
 	s.mu.Unlock()
-	temp := &Session{targets: []Target{target}, status: []EndpointStatus{{ID: target.ID, Enabled: true}}, series: map[string]*Series{}, selected: map[string]bool{}, interval: interval}
+	window := 10 * time.Minute
+	if s.quickHistory {
+		window = QuickHistoryWindow
+	}
+	temp := &Session{targets: []Target{target}, status: []EndpointStatus{{ID: target.ID, Enabled: true}}, series: map[string]*Series{}, selected: map[string]bool{}, interval: interval, quickHistory: s.quickHistory}
 	sort.Slice(frames, func(i, j int) bool { return frames[i].At.Before(frames[j].At) })
 	if len(frames) > MaxPoints {
 		frames = frames[len(frames)-MaxPoints:]
 	}
 	for _, frame := range frames {
-		if !frame.At.Before(now) || now.Sub(frame.At) > 10*time.Minute {
+		if !frame.At.Before(now) || now.Sub(frame.At) > window {
 			continue
 		}
 		if samples, err := Parse(frame.Body); err == nil {
@@ -49,8 +53,8 @@ func (s *Session) backfillHistory(index int, target Target, frames []HistoryFram
 			continue
 		}
 		points = append(points, current.Points...)
-		if len(points) > MaxPoints {
-			points = points[len(points)-MaxPoints:]
+		if limit := s.pointLimit(current.Name); len(points) > limit {
+			points = points[len(points)-limit:]
 		}
 		for i := range points {
 			points[i].Delta = nil

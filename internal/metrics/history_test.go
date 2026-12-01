@@ -49,3 +49,29 @@ func TestHistoryBackfillAfterLiveSample(t *testing.T) {
 		}
 	}
 }
+
+func TestQuickHistorySpansTwentyMinutes(t *testing.T) {
+	now := time.Now()
+	target := Target{ID: "agent"}
+	s := &Session{targets: []Target{target}, status: []EndpointStatus{{ID: "agent", Enabled: true}},
+		series: map[string]*Series{}, selected: map[string]bool{}, interval: minInterval, quickHistory: true}
+	const name = "kubernetes_container_cpu_usage_cores"
+	body := []byte("# TYPE " + name + " gauge\n" + name + " 1\n")
+	s.backfillHistory(0, target, []HistoryFrame{
+		{At: now.Add(-QuickHistoryWindow - time.Second), Body: body},
+		{At: now.Add(-QuickHistoryWindow), Body: body},
+		{At: now.Add(-5 * time.Second), Body: body},
+	}, now)
+	id := identity(target.ID, Sample{Name: name})
+	series := s.series[id]
+	if series == nil || len(series.Points) != 2 || series.Points[0].Time != now.Add(-QuickHistoryWindow).UnixMilli() {
+		t.Fatal("twenty-minute backfill was not retained", series)
+	}
+	for i := 0; i < quickMaxPoints+5; i++ {
+		s.ingest(0, []Sample{{Name: name, Kind: "gauge", Value: 1}}, nil, now.Add(time.Duration(i)*minInterval))
+	}
+	points := series.Points
+	if len(points) != quickMaxPoints || points[len(points)-1].Time-points[0].Time != QuickHistoryWindow.Milliseconds() {
+		t.Fatal("live history does not cover twenty minutes", len(points))
+	}
+}

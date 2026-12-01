@@ -11,6 +11,10 @@ import (
 func (a *App) editorKey(m Message) {
 	d := a.Doc
 	cmd := m.Meta || m.Ctrl
+	if m.Key == "Enter" && m.Alt && !cmd && !m.Shift {
+		a.yamlDataMenu()
+		return
+	}
 	if m.Key == " " && m.Ctrl && !m.Meta && !m.Alt {
 		a.manifestComplete()
 		return

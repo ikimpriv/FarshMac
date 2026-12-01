@@ -125,6 +125,11 @@ func (g *WindowGroup) EnableSession(path string, restore bool) error {
 		return errSessionOwned
 	}
 	g.sessionPath = path
+	if err := g.loadBookmarks(filepath.Join(filepath.Dir(path), "bookmarks.json")); err != nil {
+		for _, a := range g.Apps {
+			a.error(err)
+		}
+	}
 	if !restore {
 		return nil
 	}
@@ -165,6 +170,7 @@ func (g *WindowGroup) EnableSession(path string, restore bool) error {
 				continue
 			}
 			a.inheritWindowState(first)
+			g.shareBookmarks(a)
 			g.next++
 			id = g.next
 			g.Apps[id] = a

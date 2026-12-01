@@ -44,7 +44,7 @@ func podToastTarget(p *Panel) (kube.ContainerRef, bool) {
 	return kube.ContainerRef{}, false
 }
 
-const defaultPodToastImage = "ghcr.io/ikimpriv/podtoast:0.8.2"
+const defaultPodToastImage = "ghcr.io/ikimpriv/podtoast:0.9.1"
 
 func preferredPodToastImage(image string) string {
 	if image == "" {

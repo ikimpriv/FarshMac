@@ -5,19 +5,24 @@ import (
 	"strings"
 
 	"farshmac/internal/metrics"
+	"farshmac/internal/podtoast"
 )
 
 type compactMetricsPanel struct {
-	session    *metrics.Session
-	title      string
-	index      int
-	previous   panelViewReturn
-	enabled    [3]bool
-	legendPage int
-	paused     bool
-	packet     *metrics.Packet
-	selected   string
-	memoryMode int
+	session          *metrics.Session
+	title            string
+	index            int
+	previous         panelViewReturn
+	enabled          [3]bool
+	legendPage       int
+	paused           bool
+	packet           *metrics.Packet
+	selected         string
+	memoryMode       int
+	hasDMA           bool
+	showDMA          bool
+	hasDeviceMemory  bool
+	showDeviceMemory bool
 }
 
 func basicMetric(name string) int {
@@ -78,8 +83,18 @@ func (a *App) pollCompactMetrics() {
 	if packet == nil {
 		return
 	}
+	c.updatePacket(packet)
+	a.dirty = true
+}
+
+func (c *compactMetricsPanel) updatePacket(packet *metrics.Packet) {
 	if packet.Catalog != nil {
-		keys := quickSeriesIDsForMemory(packet.Catalog, c.memoryMode)
+		c.hasDMA, c.hasDeviceMemory = false, false
+		for _, d := range packet.Catalog {
+			c.hasDMA = c.hasDMA || isDMAMetric(d)
+			c.hasDeviceMemory = c.hasDeviceMemory || d.Name == podtoast.DeviceMemoryMetric
+		}
+		keys := quickSeriesIDsForView(packet.Catalog, c.memoryMode, c.showDMA, c.showDeviceMemory)
 		signature := strings.Join(keys, "\x00")
 		if c.selected != signature {
 			c.selected = signature
@@ -88,7 +103,6 @@ func (a *App) pollCompactMetrics() {
 		}
 	}
 	c.packet = packet
-	a.dirty = true
 }
 func (a *App) compactMetricsKey(m Message) bool {
 	c := a.compactMetrics
@@ -105,6 +119,20 @@ func (a *App) compactMetricsKey(m Message) bool {
 		c.enabled[i] = !c.enabled[i]
 	case "m", "M":
 		a.chooseQuickMemory()
+	case "d", "D":
+		if !c.hasDMA {
+			return false
+		}
+		c.showDMA = !c.showDMA
+		c.legendPage = 0
+		c.updatePacket(c.session.Packet(true))
+	case "v", "V":
+		if !c.hasDeviceMemory {
+			return false
+		}
+		c.showDeviceMemory = !c.showDeviceMemory
+		c.legendPage = 0
+		c.updatePacket(c.session.Packet(true))
 	case "p", "P":
 		c.paused = !c.paused
 		c.session.Pause(c.paused)
@@ -124,7 +152,14 @@ func (a *App) compactMetricsClick(m Message) bool {
 	a.Active = c.index
 	row := m.Y - 1
 	if row == 3 {
-		a.chooseQuickMemory()
+		x, w := a.panelRect(c.index)
+		if c.hasDMA && m.X >= x+w-13 {
+			a.compactMetricsKey(Message{Key: "d"})
+		} else if c.hasDeviceMemory && c.deviceMemoryColumn(w) >= 2 && m.X >= x+c.deviceMemoryColumn(w) {
+			a.compactMetricsKey(Message{Key: "v"})
+		} else {
+			a.chooseQuickMemory()
+		}
 		return true
 	}
 	if row == 2 {
@@ -165,7 +200,24 @@ func (a *App) drawCompactMetrics(g *Grid, index, x, y, w, h int) bool {
 		}
 		g.Text(x+2+i*(w-4)/3, y+2, fmt.Sprintf("%d [%s] %s", i+1, mark, name), Yellow, Blue, (w-4)/3)
 	}
-	g.Text(x+2, y+3, "[ M Memory: "+quickMemoryNames[c.memoryMode]+" ]", Yellow, Blue, w-4)
+	memoryWidth := w - 4
+	if c.hasDMA {
+		mark := " "
+		if c.showDMA {
+			mark = "x"
+		}
+		g.Text(x+w-13, y+3, "[ D "+mark+" DMA ]", Yellow, Blue, 11)
+		memoryWidth -= 12
+	}
+	if c.hasDeviceMemory && c.deviceMemoryColumn(w) >= 2 {
+		mark := " "
+		if c.showDeviceMemory {
+			mark = "x"
+		}
+		g.Text(x+c.deviceMemoryColumn(w), y+3, "[ V "+mark+" VRAM ]", Yellow, Blue, 12)
+		memoryWidth -= 13
+	}
+	g.Text(x+2, y+3, "[ M Memory: "+quickMemoryNames[c.memoryMode]+" ]", Yellow, Blue, max(0, memoryWidth))
 	pause := "Pause"
 	if c.paused {
 		pause = "Resume"
@@ -173,6 +225,13 @@ func (a *App) drawCompactMetrics(g *Grid, index, x, y, w, h int) bool {
 	g.Text(x+2, y+h-2, "[ P "+pause+" ]", Black, Cyan, max(1, w/2-3))
 	g.Text(x+w/2, y+h-2, "[ Esc Close ]", Black, Cyan, max(1, w/2-2))
 	return true
+}
+
+func (c *compactMetricsPanel) deviceMemoryColumn(width int) int {
+	if c.hasDMA {
+		return width - 26
+	}
+	return width - 14
 }
 
 var quickMemoryNames = []string{"Working set", "Applications (anonymous)", "File cache", "Total"}
@@ -187,13 +246,7 @@ func (a *App) chooseQuickMemory() {
 			return
 		}
 		c.memoryMode = i
-		packet := c.session.Packet(true)
-		if packet != nil {
-			keys := quickSeriesIDsForMemory(packet.Catalog, i)
-			c.selected = strings.Join(keys, "\x00")
-			c.session.Configure(keys, "")
-			c.packet = c.session.Packet(true)
-		}
+		c.updatePacket(c.session.Packet(true))
 		a.dirty = true
 	})
 	a.Form.Focus = c.memoryMode

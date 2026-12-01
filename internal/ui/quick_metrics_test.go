@@ -8,8 +8,10 @@ import (
 	"farshmac/internal/kube/kubetest"
 	"farshmac/internal/metrics"
 	"fmt"
+	"io"
 	"math"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -180,7 +182,7 @@ func TestQuickMetricsReferenceScope(t *testing.T) {
 			t.Fatalf("missing %s", want)
 		}
 	}
-	if strings.Count(svg, `class="time-tick"`) != 6 || !strings.Contains(svg, "−5 min") || !strings.Contains(svg, ">Latest</text>") {
+	if strings.Count(svg, `class="time-tick"`) != 5 || !strings.Contains(svg, "−20 min") || !strings.Contains(svg, "−5 min") || !strings.Contains(svg, ">Latest</text>") {
 		t.Fatal("missing labeled time scale")
 	}
 	if strings.Count(svg, `class="value-tick"`) != 5 || !strings.Contains(svg, `class="plot-frame"`) {
@@ -202,7 +204,7 @@ func TestQuickMemorySelection(t *testing.T) {
 		catalog = append(catalog, metrics.Descriptor{ID: name, Name: name, Target: "app"})
 	}
 	for mode, name := range names {
-		ids := quickSeriesIDsForMemory(catalog, mode)
+		ids := quickSeriesIDsForView(catalog, mode, false, false)
 		if len(ids) != 1 || ids[0] != name {
 			t.Fatalf("mode %d: %v", mode, ids)
 		}
@@ -216,6 +218,29 @@ func TestQuickMemorySelection(t *testing.T) {
 	}
 }
 
+func TestQuickAcceleratorMemoryPrefersFDInfo(t *testing.T) {
+	device := func(id, name, engine, scope string) metrics.Descriptor {
+		return metrics.Descriptor{ID: id, Name: name, Labels: map[string]string{
+			"farshmac_container": "worker", "driver": "nvidia", "device": "0000:01:00.0",
+			"engine": engine, "memory_scope": scope,
+		}}
+	}
+	const usage = "podtoast_device_engine_utilization_ratio"
+	const memory = "podtoast_device_memory_used_bytes"
+	catalog := []metrics.Descriptor{
+		device("whole", usage, "GPU (device)", ""),
+		device("fd-usage", usage, "render", ""),
+		device("whole-memory", memory, "memory", "device"),
+		device("fd-memory", memory, "memory", "clients"),
+	}
+	if got := strings.Join(quickSeriesIDs(catalog), ","); got != "fd-usage" {
+		t.Fatal(got)
+	}
+	if got := strings.Join(quickSeriesIDsForView(catalog, 0, false, true), ","); got != "fd-usage,fd-memory" {
+		t.Fatal(got)
+	}
+}
+
 func TestQuickNodeCapacityAndDevices(t *testing.T) {
 	labels := map[string]string{"farshmac_pod": "Node worker · pods"}
 	d := metrics.Descriptor{Name: "kubernetes_container_cpu_usage_cores", Kind: "gauge", Labels: labels}
@@ -224,6 +249,13 @@ func TestQuickNodeCapacityAndDevices(t *testing.T) {
 	panel.packet.References = []metrics.Reference{
 		{Descriptor: metrics.Descriptor{Name: "farshmac_node_capacity_cpu_cores", Labels: labels}, Resource: "cpu_cores", Bound: "capacity", Value: 8},
 		{Descriptor: metrics.Descriptor{Name: "farshmac_node_allocatable_cpu_cores", Labels: labels}, Resource: "cpu_cores", Bound: "allocatable", Value: 7},
+	}
+	engineName := "podtoast_device_engine_utilization_ratio"
+	observed := .73
+	engine := metrics.Descriptor{ID: "device", Name: engineName, Labels: map[string]string{"farshmac_pod": "Node worker", "device": "accel0", "driver": "blaize", "engine": "core"}}
+	panel.packet.Series = append(panel.packet.Series, metrics.Series{Descriptor: engine, Points: []metrics.Point{{Time: time.Now().UnixMilli(), Value: &observed}}})
+	if ids := quickSeriesIDs([]metrics.Descriptor{engine}); len(ids) != 1 || ids[0] != engine.ID {
+		t.Fatal("device history was not selected", ids)
 	}
 	deviceLabels := map[string]string{"farshmac_pod": "Node worker · pods", "device": "nvidia.com/gpu"}
 	for _, r := range []struct {
@@ -234,7 +266,7 @@ func TestQuickNodeCapacityAndDevices(t *testing.T) {
 	}
 	for _, theme := range []string{"Classic", "Dark", "Light"} {
 		svg := quickMetricsSVG(panel, theme, 800, 640)
-		for _, want := range []string{"28.6% allocatable", "Allocatable 7 cores", "nvidia.com/gpu", "0 / 4 allocated", "device-allocation"} {
+		for _, want := range []string{"28.6% allocatable", "Allocatable 7 cores", "nvidia.com/gpu", "0 / 4 allocated", "device-allocation", "Device utilization", "blaize accel0", "73%"} {
 			if !strings.Contains(svg, want) {
 				t.Fatal(want, svg)
 			}
@@ -243,6 +275,82 @@ func TestQuickNodeCapacityAndDevices(t *testing.T) {
 		if err := xml.Unmarshal([]byte(svg), &root); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestQuickMetricsSharesPlotHeightWithDeviceEngines(t *testing.T) {
+	makeSeries := func(name, container, engine string, value float64) metrics.Series {
+		return metrics.Series{
+			Descriptor: metrics.Descriptor{Name: name, Labels: map[string]string{
+				"farshmac_container": container, "driver": "blaize", "device": "accel0", "engine": engine,
+			}},
+			Points: []metrics.Point{{Time: 1700000000000, Value: &value}},
+		}
+	}
+	const utilization = "podtoast_device_engine_utilization_ratio"
+	panel := &compactMetricsPanel{enabled: [3]bool{true}, showDMA: true, packet: &metrics.Packet{
+		Series: []metrics.Series{
+			makeSeries("kubernetes_container_cpu_usage_cores", "worker", "", 6),
+			makeSeries("kubernetes_container_cpu_usage_cores", "sidecar", "", 0.1),
+			makeSeries(utilization, "worker", "core", 0.09),
+			makeSeries(utilization, "worker", "dma", 0.01),
+			makeSeries(utilization, "worker", "pcidma", 0.02),
+		},
+	}}
+	height := func(svg string, count int) int {
+		t.Helper()
+		decoder := xml.NewDecoder(strings.NewReader(svg))
+		var heights []int
+		for {
+			token, err := decoder.Token()
+			if err == io.EOF {
+				break
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			element, ok := token.(xml.StartElement)
+			if !ok || element.Name.Local != "rect" {
+				continue
+			}
+			var class, rawHeight string
+			for _, attr := range element.Attr {
+				switch attr.Name.Local {
+				case "class":
+					class = attr.Value
+				case "height":
+					rawHeight = attr.Value
+				}
+			}
+			if class == "plot-frame" {
+				h, err := strconv.Atoi(rawHeight)
+				if err != nil {
+					t.Fatal(err)
+				}
+				heights = append(heights, h)
+			}
+		}
+		if len(heights) != count {
+			t.Fatalf("expected %d charts, got %v", count, heights)
+		}
+		for _, h := range heights {
+			if h != heights[0] || h <= 13 {
+				t.Fatalf("unequal or tiny plots: %v", heights)
+			}
+		}
+		return heights[0]
+	}
+	withDMA := height(quickMetricsSVG(panel, "Classic", 800, 640), 4)
+	panel.showDMA = false
+	if withoutDMA := height(quickMetricsSVG(panel, "Classic", 800, 640), 2); withoutDMA <= withDMA {
+		t.Fatal("hiding DMA did not return space to the other charts")
+	}
+	panel.showDMA = true
+	panel.legendPage = 1
+	svg := quickMetricsSVG(panel, "Classic", 800, 260)
+	height(svg, 2)
+	if !strings.Contains(svg, "Charts 2/2") || !strings.Contains(svg, "CPU") {
+		t.Fatal("second page is unreachable")
 	}
 }
 
@@ -261,8 +369,8 @@ func TestQuickNodeMetricsLaunch(t *testing.T) {
 		t.Fatal("storage must not masquerade as node usage")
 	}
 	packet := a.compactMetrics.session.Packet(true)
-	if len(packet.Endpoints) != 2 {
-		t.Fatal("usage and capacity must be independent", packet.Endpoints)
+	if len(packet.Endpoints) != 3 || packet.Endpoints[2].ID != "node-devices/worker" {
+		t.Fatal("usage, capacity and device utilization must be independent", packet.Endpoints)
 	}
 }
 

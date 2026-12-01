@@ -6,6 +6,7 @@ import (
 	"io"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/extension"
@@ -29,14 +30,19 @@ func RenderImages(source string, resolve func(string) string) string {
 	imageCount, imageBytes := 0, 0
 	truncated := len(source) > Limit
 	if truncated {
-		source = source[:Limit]
-		if i := strings.LastIndexByte(source, '\n'); i >= 0 {
-			source = source[:i]
+		end := Limit
+		if i := strings.LastIndexByte(source[:end], '\n'); i >= 0 {
+			end = i
+		} else {
+			for end > 0 && !utf8.RuneStart(source[end]) {
+				end--
+			}
 		}
+		source = source[:end]
 	}
-	var b bytes.Buffer
+	var rendered bytes.Buffer
 	md := goldmark.New(goldmark.WithExtensions(extension.GFM, extension.Footnote), goldmark.WithParserOptions(parser.WithAutoHeadingID()))
-	if err := md.Convert([]byte(source), &b); err != nil {
+	if err := md.Convert([]byte(source), &rendered); err != nil {
 		return "<p>Markdown preview unavailable. Press Cmd+Shift+M to view source.</p>"
 	}
 	// Allow only document formatting. No resource URLs, inline styles, executable
@@ -45,8 +51,9 @@ func RenderImages(source string, resolve func(string) string) string {
 	for _, tag := range strings.Fields("p h1 h2 h3 h4 h5 h6 ul ol li blockquote pre code em strong del hr br table thead tbody tr th td a sup section div span input") {
 		allowed[tag] = true
 	}
-	z := html.NewTokenizer(bytes.NewReader(b.Bytes()))
-	b.Reset()
+	// Sanitized HTML can grow while the tokenizer still reads rendered HTML.
+	z := html.NewTokenizer(&rendered)
+	var b bytes.Buffer
 	for {
 		tt := z.Next()
 		if tt == html.ErrorToken {

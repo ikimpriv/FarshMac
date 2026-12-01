@@ -377,10 +377,12 @@ type App struct {
 	Settings                                                  Settings
 	folderHistory                                             []string
 	viewHistory                                               []viewRecord
-	Bookmarks                                                 map[int]bookmark // Folder and document bookmarks 0…9, per window.
-	Image                                                     *imageView       // F3 graphical view of an image or PDF.
-	mods                                                      modifiers        // Modifier keys held, for the key bar.
-	Foreign                                                   foreignStream    // Stream shown in the terminal instead of the shell (exec, logs).
+	Bookmarks                                                 map[int]bookmark // Shared by the window group.
+	bookmarkPath                                              string
+	bookmarkOwner                                             *byte
+	Image                                                     *imageView    // F3 graphical view of an image or PDF.
+	mods                                                      modifiers     // Modifier keys held, for the key bar.
+	Foreign                                                   foreignStream // Stream shown in the terminal instead of the shell (exec, logs).
 	Shells                                                    shellsession.Manager
 	shellCommandPanel                                         *Panel
 	nativeFileAction                                          *nativeFileAction
@@ -1751,6 +1753,8 @@ Ctrl+Q             Toggle inactive Quick view (restore previous view)
 Cmd+Shift+M        Markdown viewer: formatted / source
 Ctrl+Shift+Q       Quick Live Metrics for selected pods/containers (toggle)
 M                  Choose memory metric when Quick Live Metrics is active
+D                  Toggle DMA and PCIe DMA charts in Quick Live Metrics
+V                  Toggle accelerator memory charts in Quick Live Metrics
 Ctrl+L / Ctrl+T    Toggle inactive Info / Tree
 Ctrl+P / Ctrl+B    Toggle inactive panel / key bar
 Ctrl+F3..F11       Sort (name, ext, modified, size, unsorted, created, accessed, description, owner)
@@ -1786,8 +1790,8 @@ Shift+Num +/-      Select / deselect all files
 Cmd/Ctrl+M         Restore previous selection
 Cmd+Option+0..9     Save bookmark: current folder and the file under the cursor
 Cmd+0..9            Go to bookmark (keeps remembered cursor positions and marks).
-                    The same keys work in the viewer/editor. Bookmarks belong
-                    to the window: a document bookmark opens that file at the
+                    Bookmarks are shared across windows and saved on disk.
+                    A document bookmark opens that file at the
                     saved position (nothing if the file is gone)
 Network connections: F9 > Commands > Network connections
 Quick metrics:     Ctrl+Shift+Q on a namespace/workload folder totals owned pods
@@ -1881,6 +1885,7 @@ The text editor saves atomically and keeps xattrs, ACLs and hidden/nodump
 flags; it warns "Saved; some attributes were not preserved" otherwise.
 Unwritable folders: "Save in place" (not atomic, keeps hard links).
 Text editing/decoding: 64 MiB limit. Larger files: paged hex/dump viewer.
+Editor Alt+Enter: transform embedded YAML data (JSON/YAML, Base64, arrays).
 Esc returns to the file panels.`
 
 func (a *App) insertFilename() {

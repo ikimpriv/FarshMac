@@ -38,6 +38,7 @@ type MetricsEndpoint struct {
 }
 type MetricsDiscovery struct {
 	ContainerCount int
+	NVIDIADevices  bool
 	PodUID         string
 	Endpoints      []MetricsEndpoint
 	Warnings       []string
@@ -74,7 +75,7 @@ func (c *Client) DiscoverMetrics(ctx context.Context, ref ContainerRef) (Metrics
 	if err != nil {
 		return MetricsDiscovery{}, err
 	}
-	out := MetricsDiscovery{PodUID: string(pod.UID), ContainerCount: len(pod.Spec.Containers)}
+	out := MetricsDiscovery{PodUID: string(pod.UID), ContainerCount: len(pod.Spec.Containers), NVIDIADevices: hasNVIDIAResources(pod)}
 	for _, ctr := range pod.Spec.InitContainers {
 		if ctr.RestartPolicy != nil && *ctr.RestartPolicy == corev1.ContainerRestartPolicyAlways {
 			out.ContainerCount++

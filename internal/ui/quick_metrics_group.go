@@ -136,12 +136,16 @@ func (a *App) openQuickMetricsGroup(p *Panel) {
 		}
 		if allNodes && len(nodes) > 0 {
 			var targets []metrics.Target
+			devices := kube.NewDeviceMetricsReader(client)
 			for _, node := range nodes {
 				labels := map[string]string{"farshmac_pod": "Node " + node + " · pods"}
 				targets = append(targets, metrics.Target{ID: "node-usage/" + node, Name: node + " pod usage", Labels: labels, Fetch: func(ctx context.Context) ([]byte, error) { return client.NodeResourceMetrics(ctx, node) }})
 				targets = append(targets, metrics.Target{ID: "node-resources/" + node, Name: node + " resources", Labels: labels, Fetch: func(ctx context.Context) ([]byte, error) { return client.NodeResourceBounds(ctx, node) }})
+				targets = append(targets, metrics.Target{ID: "node-devices/" + node, Name: node + " device usage",
+					Labels: map[string]string{"farshmac_pod": "Node " + node},
+					Fetch:  func(ctx context.Context) ([]byte, error) { return devices.Node(ctx, node) }})
 			}
-			session := metrics.NewSession("Nodes · pod usage", targets, nil, k.close)
+			session := metrics.NewQuickSession("Nodes · pod usage", targets, nil, k.close)
 			session.SetReferenceVisibility(true)
 			adopted := false
 			return func() {
@@ -183,7 +187,7 @@ func (a *App) openQuickMetricsGroup(p *Panel) {
 			}
 			return []byte(fmt.Sprintf("# TYPE kubernetes_container_cpu_usage_cores gauge\n# TYPE kubernetes_container_memory_usage_bytes gauge\nkubernetes_container_cpu_usage_cores %g\nkubernetes_container_memory_usage_bytes %g\n", total.CPU, total.Memory)), nil
 		}}
-		session := metrics.NewSession(title, []metrics.Target{target}, nil, k.close)
+		session := metrics.NewQuickSession(title, []metrics.Target{target}, nil, k.close)
 		session.SetReferenceVisibility(false)
 		adopted := false
 		return func() { adopted = true; a.startCompactMetrics(session, title); a.compactMetrics.enabled[2] = false }, func() {

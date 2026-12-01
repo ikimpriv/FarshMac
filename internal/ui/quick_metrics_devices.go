@@ -6,7 +6,55 @@ import (
 	"math"
 	"sort"
 	"strings"
+
+	"farshmac/internal/metrics"
+	"farshmac/internal/podtoast"
 )
+
+func isDMAMetric(d metrics.Descriptor) bool {
+	if d.Name != podtoast.DeviceUtilizationMetric {
+		return false
+	}
+	switch strings.ToLower(d.Labels["engine"]) {
+	case "dma", "pcidma", "pcie-dma", "pcie_dma":
+		return true
+	}
+	return false
+}
+
+func deviceMetricSeries(c *compactMetricsPanel) []metrics.Series {
+	if c.packet == nil {
+		return nil
+	}
+	var series []metrics.Series
+	for _, s := range c.packet.Series {
+		visible := s.Name == podtoast.DeviceUtilizationMetric && (c.showDMA || !isDMAMetric(s.Descriptor)) ||
+			s.Name == podtoast.DeviceMemoryMetric && c.showDeviceMemory
+		if visible && len(s.Points) != 0 {
+			series = append(series, s)
+		}
+	}
+	sort.Slice(series, func(i, j int) bool {
+		a, b := series[i], series[j]
+		if left, right := deviceMetricTitle(a), deviceMetricTitle(b); left != right {
+			return left < right
+		}
+		return metricScope(a.Descriptor) < metricScope(b.Descriptor)
+	})
+	return series
+}
+
+func deviceMetricTitle(series metrics.Series) string {
+	device := series.Labels["driver"] + " " + series.Labels["device"]
+	if series.Name == podtoast.DeviceMemoryMetric {
+		scope := "observed clients"
+		if series.Labels["memory_scope"] == "device" {
+			scope = "whole device"
+		}
+		return "Device memory · " + device + " · " + scope
+	}
+	return "Device utilization · " + device + " · " + series.Labels["engine"]
+}
 
 // deviceBars uses Kubernetes allocation units. A shared GPU may expose many
 // slots; neither the bars nor their label claim physical GPU utilization.

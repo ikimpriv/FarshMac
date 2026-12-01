@@ -11,11 +11,16 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"farshmac/internal/podtoast"
 )
 
 const MaxSeries = 1024
 const MaxPoints = 300
 const MaxSelected = 48
+const QuickHistoryWindow = 20 * time.Minute
+const minInterval = 2 * time.Second
+const quickMaxPoints = int(QuickHistoryWindow/minInterval) + 1
 
 type HistoryFrame struct {
 	At   time.Time
@@ -89,6 +94,7 @@ type Packet struct {
 }
 type Session struct {
 	showReferences            bool
+	quickHistory              bool
 	id                        string
 	mu                        sync.Mutex
 	title                     string
@@ -109,8 +115,16 @@ type Session struct {
 }
 
 func NewSession(title string, targets []Target, warnings []string, cleanup func()) *Session {
+	return newSession(title, targets, warnings, cleanup, false)
+}
+
+func NewQuickSession(title string, targets []Target, warnings []string, cleanup func()) *Session {
+	return newSession(title, targets, warnings, cleanup, true)
+}
+
+func newSession(title string, targets []Target, warnings []string, cleanup func(), quickHistory bool) *Session {
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &Session{id: rand.Text(), title: title, targets: targets, warnings: warnings, series: map[string]*Series{}, selected: map[string]bool{}, interval: 2 * time.Second, cancel: cancel, done: make(chan struct{}), revision: 1, catalogRevision: 1}
+	s := &Session{id: rand.Text(), title: title, targets: targets, warnings: warnings, series: map[string]*Series{}, selected: map[string]bool{}, interval: minInterval, quickHistory: quickHistory, cancel: cancel, done: make(chan struct{}), revision: 1, catalogRevision: 1}
 	for _, t := range targets {
 		s.status = append(s.status, EndpointStatus{ID: t.ID, Name: t.Name, Enabled: true})
 	}
@@ -229,14 +243,32 @@ func basicPriority(name string) int {
 		return 3
 	}
 	switch name {
-	case "docker_container_cpu_usage_cores", "podtoast_cpu_usage_seconds_total", "podtoast_memory_usage_bytes", "podtoast_memory_working_set_bytes", "podtoast_memory_anonymous_bytes", "podtoast_memory_file_cache_bytes":
+	case podtoast.DeviceUtilizationMetric, podtoast.DeviceMemoryMetric:
 		return 3
-	case "container_cpu_usage_seconds_total", "container_memory_working_set_bytes", "container_ephemeral_storage_used_bytes":
+	case "docker_container_cpu_usage_cores", "docker_container_memory_usage_bytes", "podtoast_cpu_usage_seconds_total", "podtoast_memory_usage_bytes", "podtoast_memory_working_set_bytes", "podtoast_memory_anonymous_bytes", "podtoast_memory_file_cache_bytes":
+		return 3
+	case "container_cpu_usage_seconds_total", "container_memory_working_set_bytes", "container_memory_usage_bytes", "container_memory_cache", "container_ephemeral_storage_used_bytes":
 		return 2
 	case "kubernetes_container_cpu_usage_cores", "kubernetes_container_memory_usage_bytes", "ephemeral_storage_used_bytes", "kubernetes_container_ephemeral_storage_used_bytes":
 		return 1
 	}
 	return 0
+}
+
+func (s *Session) pointLimit(name string) int {
+	if s.quickHistory && basicPriority(name) > 0 {
+		return quickMaxPoints
+	}
+	return MaxPoints
+}
+
+func (s *Session) addPoint(series *Series, p Point) {
+	if len(series.Points) == s.pointLimit(series.Name) {
+		copy(series.Points, series.Points[1:])
+		series.Points[len(series.Points)-1] = p
+		return
+	}
+	series.Points = append(series.Points, p)
 }
 func (s *Session) append(target string, sample Sample, now time.Time) *Series {
 	id := identity(target, sample)
@@ -281,12 +313,7 @@ func (s *Session) append(target string, sample Sample, now time.Time) *Series {
 	ser.previous = sample.Value
 	ser.at = now
 	ser.seen = now
-	if len(ser.Points) == MaxPoints {
-		copy(ser.Points, ser.Points[1:])
-		ser.Points[len(ser.Points)-1] = p
-	} else {
-		ser.Points = append(ser.Points, p)
-	}
+	s.addPoint(ser, p)
 	return ser
 }
 func (s *Session) ingest(index int, samples []Sample, err error, now time.Time) {
@@ -423,13 +450,7 @@ func (s *Session) ingest(index int, samples []Sample, err error, now time.Time) 
 			s.catalogRevision++
 			continue
 		}
-		p := Point{Time: now.UnixMilli()}
-		if len(ser.Points) == MaxPoints {
-			copy(ser.Points, ser.Points[1:])
-			ser.Points[len(ser.Points)-1] = p
-		} else {
-			ser.Points = append(ser.Points, p)
-		}
+		s.addPoint(ser, Point{Time: now.UnixMilli()})
 	}
 	s.revision++
 }

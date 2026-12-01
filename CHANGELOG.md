@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.29.0 — Accelerator metrics, persistent bookmarks, and YAML tools
+
+- Show Blaize GSP and NVIDIA utilization in Quick Live Metrics. Use a 20-minute chart window and share panel space equally among enabled charts. DMA and accelerator memory start hidden and can be enabled with D and V.
+- Default to PodToast 0.9.1, with accelerator memory from DRM fdinfo when supported and an NVIDIA fallback for whole-device measurements. Preserve bounded device history and distinguish observed usage from Kubernetes device allocations.
+- Share ten bookmark slots across windows and restore them after relaunch. Persist folder bookmarks and local document positions. Keep Help and temporary document bookmarks for the current session.
+- Add Alt+Enter transformations for embedded data in the YAML editor. Convert JSON and YAML, encode or decode Base64, compact or indent JSON, expand escaped YAML line breaks, and switch string arrays between block and inline notation. Keep enclosing YAML string fields and make each change undoable.
+- Fix Unicode corruption in long Markdown previews and preserve complete UTF-8 characters at the preview boundary.
+
 ## 0.28.0 — AI Spaces preview
 
 - Add AI Spaces to the panel connection menus, with Spaces and Envs as folders, F7 creation, Shift+F6 renaming, and F8 removal that preserves original source files.

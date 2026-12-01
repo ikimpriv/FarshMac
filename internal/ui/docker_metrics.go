@@ -48,7 +48,11 @@ func (a *App) dockerMetrics(d *dockerPanel, containers []docker.Container, text 
 	if len(containers) == 1 {
 		title += " / " + containers[0].Names
 	}
-	session := metrics.NewSession(title, targets, []string{"Docker Engine statistics. Filesystem usage is not inferred from block I/O counters."}, func() {
+	newSession := metrics.NewSession
+	if text {
+		newSession = metrics.NewQuickSession
+	}
+	session := newSession(title, targets, []string{"Docker Engine statistics. Filesystem usage is not inferred from block I/O counters."}, func() {
 		for _, agent := range agents {
 			if agent != nil {
 				agent.Close()

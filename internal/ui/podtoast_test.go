@@ -136,12 +136,12 @@ func TestPodToastContainerChoice(t *testing.T) {
 }
 
 func TestDefaultPodToastImageUpgrade(t *testing.T) {
-	for _, old := range []string{"", "ghcr.io/ikimpriv/podtoast:0.1.0", "ghcr.io/ikimpriv/podtoast:0.3.1", "ghcr.io/ikimpriv/podtoast:0.6.0", "ghcr.io/ikimpriv/podtoast:0.7.0", "ghcr.io/ikimpriv/podtoast:0.7.1"} {
+	for _, old := range []string{"", "ghcr.io/ikimpriv/podtoast:0.1.0", "ghcr.io/ikimpriv/podtoast:0.3.1", "ghcr.io/ikimpriv/podtoast:0.6.0", "ghcr.io/ikimpriv/podtoast:0.7.0", "ghcr.io/ikimpriv/podtoast:0.7.1", "ghcr.io/ikimpriv/podtoast:0.8.2", "ghcr.io/ikimpriv/podtoast:0.9.0"} {
 		if got := preferredPodToastImage(old); got != defaultPodToastImage {
 			t.Fatal(got)
 		}
 	}
-	for _, custom := range []string{"registry.example/agent:custom", "ghcr.io/ikimpriv/podtoast@sha256:pinned", "ghcr.io/ikimpriv/podtoast:0.9.0", "ghcr.io/ikimpriv/podtoast:edge", defaultPodToastImage} {
+	for _, custom := range []string{"registry.example/agent:custom", "ghcr.io/ikimpriv/podtoast@sha256:pinned", "ghcr.io/ikimpriv/podtoast:0.10.0", "ghcr.io/ikimpriv/podtoast:edge", defaultPodToastImage} {
 		if preferredPodToastImage(custom) != custom {
 			t.Fatal("custom image overridden")
 		}

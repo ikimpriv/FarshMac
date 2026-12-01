@@ -91,3 +91,38 @@ before live points and counter rates are recomputed. Quick Live Metrics reports
 when an agent cannot provide retained history. Autonomous pre-open history
 requires a PodToast image containing the background history collector; older
 images cannot reconstruct samples they never collected.
+
+## Device utilization in Quick Live Metrics
+
+Quick Live Metrics shows the latest 20 minutes for resource and device charts.
+DMA and PCIe DMA are hidden by default. Click **DMA** or focus the panel and
+press **D** to show them with their retained samples. Enabled charts share the
+panel height equally. Use PgUp/PgDn to see more charts when the panel is short.
+Press **V** or click **VRAM** to show accelerator memory graphs in bytes.
+They start hidden. PodToast 0.9.1 reads Blaize `drm-memory-gsp` and NVIDIA resident
+VRAM when the driver exports it in DRM fdinfo. Client measurements are
+deduplicated by device and DRM client. NVIDIA's NVML-backed fallback labels
+memory measured across the whole visible GPU as **whole device**.
+For a whole pod, each trace identifies its workload container. Kubernetes
+device allocation remains a separate section measured in scheduler units.
+
+PodToast reads Linux DRM fdinfo counters from the target container's processes.
+It verifies cgroup membership and de-duplicates shared file descriptors by
+device and DRM client ID. Blaize GSP adds core, DMA and PCIe-DMA counters.
+Opening metrics on a node can also use the existing Blaize device plugin's
+`metrics` port when the plugin publishes per-device GSP utilization.
+
+For node-wide DRM counters and NVIDIA, see [Node device collector](../podtoast/README.md#node-device-collector).
+NVML-backed data comes from `nvidia-smi` in the collector's own runtime. For
+Kubernetes workloads requesting NVIDIA resources, FarshMac matches process
+measurements to the current runtime container ID. When these measurements
+are unavailable, FarshMac queries `/usr/bin/nvidia-smi` in the selected GPU
+container using its normal Kubernetes exec identity. The resulting **GPU
+(device)** trace represents the GPU visible to the container, including work
+from other clients sharing it. This fallback requires `create pods/exec`
+and the NVIDIA runtime's driver utility. Node-wide charts use a node exporter.
+Procfs permissions can limit which processes the exporter observes.
+
+Node discovery uses `list pods` across namespaces and `get pods/proxy` for the
+metrics exporter. The monitored workload and its existing PodToast agent are
+not modified when the panel opens.

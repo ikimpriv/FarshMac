@@ -25,7 +25,7 @@ This is a historical audit; see [CHANGELOG.md](CHANGELOG.md) for later changes.
   panels. Far's Ctrl+Shift+digit / Ctrl+digit are not aliases, and ⌘⇧digit is
   not used because macOS takes ⌘⇧3/4/5 for screenshots. Bookmark digits use the
   physical key on every layout.
-  Unlike Far, bookmarks are scoped to the window rather than the document, and the
+  FarshMac persists application-wide bookmarks, and the
   ten slots are shared with the panels' folder bookmarks: a jump from the panels or
   any document screen focuses the bookmarked screen, or reopens the file in the
   same mode (viewer/editor) if it was closed. A missing file is reported in the
@@ -42,6 +42,13 @@ This is a historical audit; see [CHANGELOG.md](CHANGELOG.md) for later changes.
 
 ## Implemented features
 
+FarshMac extension: **Alt+Enter** in the editor opens contextual transformations
+for embedded YAML data or a continuous selection: JSON ↔ YAML, compact/indented
+JSON, Base64, escaped YAML line expansion, and string-array block/flow layouts.
+The surrounding YAML and string field types are preserved; replacement is a
+single undo step. Background parsing is cancellable and limited to 512 KiB;
+larger documents require selecting a smaller fragment. Templates are not executed.
+
 | Feature | Controls / behavior |
 | --- | --- |
 | Text viewing | Vertical/horizontal scrolling, PgUp/PgDn, Home/End; ⌘←/→ moves 20 columns. |
@@ -55,7 +62,7 @@ This is a historical audit; see [CHANGELOG.md](CHANGELOG.md) for later changes.
 | Encodings | Shift+F8: UTF-8, UTF-16LE/BE, Windows-1251/1252, CP866, ISO-8859-1, KOI8-R. F8 toggles CP866/1251 (from any other code page the first press selects CP866, as Far's DOS/Win). On paged large files F8 changes only the code page; a viewer holding unsaved edits reports "Save edited text before reinterpreting bytes". |
 | Encoding on save | Viewer reinterprets original bytes; editor selects output encoding. Unrepresentable characters prevent saving. F9 selects BOM and LF/CRLF/CR. |
 | Viewer ↔ editor | F6 preserves text, position, and dirty state. Encoding failure does not display stale content. |
-| Bookmarks | ⌘⌥0…9 sets; ⌘0…9 jumps; the window's ten slots, shared with folder bookmarks; reopens a closed file at the remembered line and column (end of file if it shrank, nothing if it is gone). |
+| Bookmarks | ⌘⌥0…9 sets; ⌘0…9 jumps; ten saved slots shared across windows and with folder bookmarks. Reopens a local file at the remembered line and column (end of file if it shrank). |
 | Viewer position undo | ⌘Z restores the position before search, goto, or a bookmark jump. |
 | Adjacent files | `+` / `-` in the viewer only (in the editor they are ordinary input); always opens the internal viewer. Unsaved changes require a decision before switching. |
 | Alternate / internal | Alt+F3 / Alt+F4 open the alternate viewer/editor (external if internal is the default, and vice versa); ⌘⇧F3 / ⌘⇧F4 force the internal one. Both are also in the Files menu. |

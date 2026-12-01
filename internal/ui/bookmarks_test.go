@@ -19,6 +19,65 @@ func selectName(t *testing.T, p *Panel, name string) {
 	t.Fatal("entry not listed", name)
 }
 
+func TestBookmarksSharedAcrossWindowsAndRestart(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	root, other := t.TempDir(), t.TempDir()
+	file := filepath.Join(root, "bookmarked.txt")
+	if err := os.WriteFile(file, []byte("first\nsecond\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "session.json")
+	start := func() *WindowGroup {
+		a, err := New(root, other)
+		if err != nil {
+			t.Fatal(err)
+		}
+		g := NewWindowGroup(a)
+		g.StartShell = false
+		if err = g.EnableSession(path, false); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(g.CloseAll)
+		return g
+	}
+	g := start()
+	first := g.Apps[1]
+	selectName(t, &first.Panels[0], "bookmarked.txt")
+	first.saveFolderBookmark(1)
+	id, err := g.NewWindow(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := g.Apps[id]
+	second.goBookmark(1)
+	if second.Panels[0].Current() != file {
+		t.Fatal("folder cursor was not shared")
+	}
+	first.openDocument(file, true)
+	docPath := first.Doc.Path
+	first.Doc.Cursor = first.Doc.At(1, 3)
+	first.saveDocumentBookmark(first.Doc, 2)
+	second.showDocument(newDocument(filepath.Join(other, "unrelated.txt"), "other"))
+	if second.Doc.ScreenID != first.Doc.ScreenID {
+		t.Fatal("expected a window-local ID collision")
+	}
+	second.goBookmark(2)
+	if second.Doc.Path != docPath || second.Doc.Pos(second.Doc.Cursor).Row != 1 {
+		t.Fatal("document bookmark used a different window's screen ID", second.Doc.Path, second.Status)
+	}
+	g.CloseAll()
+	restored := start().Apps[1]
+	restored.goBookmark(1)
+	if restored.Panels[0].Current() != file {
+		t.Fatal("folder bookmark was lost on restart")
+	}
+	restored.goBookmark(2)
+	if restored.Doc == nil || restored.Doc.Path != docPath || !restored.Doc.Edit ||
+		restored.Doc.Pos(restored.Doc.Cursor).Col != 3 {
+		t.Fatal("document position was lost on restart")
+	}
+}
+
 func TestFolderBookmarksRememberCursor(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	left, right := t.TempDir(), t.TempDir()

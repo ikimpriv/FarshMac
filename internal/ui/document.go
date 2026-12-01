@@ -1116,7 +1116,7 @@ Shift+F8    Codepage chooser     F8 CP866 / Windows-1251 (first press: CP866)
 F9          Encoding, line endings, BOM, read-only; Syntax, Auto indent,
             Tab width and Expand tabs change app settings, not the document
 Cmd+Option+0..9 Save bookmark    Cmd+0..9 Go to bookmark
-            Bookmarks are shared with the panels and belong to the window:
+            Bookmarks are shared across panels and windows and saved on disk.
             a document bookmark reopens the file if its screen was closed
             (end of file if it shrank, nothing if it is gone); a folder
             bookmark returns to the panels
@@ -1148,12 +1148,14 @@ Cmd+D       Delete selection
 Cmd+Left/Right  Line start/end  Cmd+Up/Down, Cmd+Home/End File start/end
 Alt+Left/Right  Word movement   (Ctrl+Left/Right too)
 Ctrl+Space      Complete a Kubernetes manifest from its schema; Alt+F2 next problem
+Alt+Enter       YAML field/selection: JSON ↔ YAML, Base64, JSON formatting,
+                escaped YAML lines, string arrays [- list / inline array]
 Cmd+Backspace/Delete Delete word   Cmd+Y Delete line
 Cmd+K       Delete to line end  Alt+U / Alt+I Unindent / indent
 Enter       Newline with auto-indent    Tab Insert tab
 
 Limits: Go/RE2 regex, not Far's full regex dialect. No fuzzy/style-preserving
-replacement, plugin APIs, macros or persistent bookmarks yet. Text editing
+replacement, plugin APIs or macros yet. Text editing
 and text decoding are limited to 64 MiB; larger files use paged hex/dump.
 Legacy encoding guesses are heuristic: choose an explicit codepage if needed.
 

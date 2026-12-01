@@ -132,7 +132,7 @@ func TestSaveSetupDetectsExternalChange(t *testing.T) {
 		t.Fatal("own write treated as external", err)
 	}
 }
-func TestBookmarksStayInTheirWindow(t *testing.T) {
+func TestBookmarkShortcutSharesSlots(t *testing.T) {
 	setupHome(t)
 	g, a, b := groupWithTwoWindows(t)
 	a.Panels[a.Active].Load(t.TempDir())
@@ -140,8 +140,8 @@ func TestBookmarksStayInTheirWindow(t *testing.T) {
 	if a.Bookmarks[3].Path != a.Panels[a.Active].Path {
 		t.Fatal("bookmark not saved", a.Status)
 	}
-	if _, ok := b.Bookmarks[3]; ok {
-		t.Fatal("bookmark leaked into another window")
+	if b.Bookmarks[3].Path != a.Bookmarks[3].Path {
+		t.Fatal("bookmark was not shared with the other window")
 	}
 	if _, err := os.Stat(setupPath()); err == nil {
 		t.Fatal("bookmark written to setup")

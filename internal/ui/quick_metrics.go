@@ -7,6 +7,7 @@ import (
 	"farshmac/internal/docker"
 	"farshmac/internal/kube"
 	"farshmac/internal/metrics"
+	"farshmac/internal/podtoast"
 )
 
 // Discover each pod once even when multiple containers of it are selected.
@@ -102,12 +103,44 @@ func metricScope(d metrics.Descriptor) string {
 	return strings.Join(parts, "/")
 }
 func quickSeriesIDs(catalog []metrics.Descriptor) []string {
-	return quickSeriesIDsForMemory(catalog, 0)
+	return quickSeriesIDsForView(catalog, 0, false, false)
 }
-func quickSeriesIDsForMemory(catalog []metrics.Descriptor, memoryMode int) []string {
+
+func quickSeriesIDsForView(catalog []metrics.Descriptor, memoryMode int, showDMA, showDeviceMemory bool) []string {
 	chosen := map[string]metrics.Descriptor{}
 	priority := map[string]int{}
+	var devices, optional []string
+	type deviceKey struct{ scope, driver, device, name string }
+	key := func(d metrics.Descriptor) deviceKey {
+		return deviceKey{metricScope(d), d.Labels["driver"], d.Labels["device"], d.Name}
+	}
+	scoped := map[deviceKey]bool{}
 	for _, d := range catalog {
+		if d.Name == podtoast.DeviceUtilizationMetric && d.Labels["engine"] != "GPU (device)" ||
+			d.Name == podtoast.DeviceMemoryMetric && d.Labels["memory_scope"] == "clients" {
+			scoped[key(d)] = true
+		}
+	}
+	for _, d := range catalog {
+		if d.Name == podtoast.DeviceMemoryMetric {
+			if showDeviceMemory && !(d.Labels["memory_scope"] == "device" && scoped[key(d)]) {
+				optional = append(optional, d.ID)
+			}
+			continue
+		}
+		if d.Name == podtoast.DeviceUtilizationMetric {
+			if d.Labels["engine"] == "GPU (device)" && scoped[key(d)] {
+				continue
+			}
+			if isDMAMetric(d) {
+				if showDMA {
+					optional = append(optional, d.ID)
+				}
+			} else {
+				devices = append(devices, d.ID)
+			}
+			continue
+		}
 		group := basicMetric(d.Name)
 		if group < 0 || group == 1 && !quickMemoryMatches(d.Name, memoryMode) {
 			continue
@@ -133,7 +166,12 @@ func quickSeriesIDsForMemory(catalog []metrics.Descriptor, memoryMode int) []str
 	for _, key := range keys {
 		ids = append(ids, chosen[key].ID)
 	}
-	return ids
+	sort.Strings(devices)
+	sort.Strings(optional)
+	devices = append(devices, optional...)
+	// Leave room for device history even when many workload charts are open.
+	reserved := min(len(devices), max(12, metrics.MaxSelected-len(ids)))
+	return append(ids[:min(len(ids), metrics.MaxSelected-reserved)], devices[:reserved]...)
 }
 
 func quickMemoryMatches(name string, mode int) bool {

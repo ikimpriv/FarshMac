@@ -9,9 +9,11 @@
 
 A native macOS file manager written in Go, inspired by the keyboard-driven workflow and appearance of [Far Manager](https://www.farmanager.com/).
 
-**Version 0.28.0 · macOS 12+ · Apple Silicon and Intel**
+**Version 0.29.0 · macOS 12+ · Apple Silicon and Intel**
 
-**New: AI Spaces (experimental).** Open **Alt+F1 / Alt+F2 → AI Spaces** to organize project environments and retained Claude Code / Codex consoles. Choose predefined or custom roles, attach local project folders, connect agents through MCP messages, and review recorded test results and token usage. Attached folders are live references: writes change real files; removing an entry from an Env only hides or detaches it. See the [AI Spaces workflow](docs/AI_SPACES_WORKFLOW.md) and [release notes](docs/releases/v0.28.0.md).
+**New in 0.29.0:** Quick Live Metrics charts for Blaize GSP and NVIDIA, saved bookmarks shared across windows, and embedded-data tools in the YAML editor. See the [release notes](docs/releases/v0.29.0.md).
+
+**AI Spaces (experimental).** Open **Alt+F1 / Alt+F2 → AI Spaces** to organize project environments and retained Claude Code / Codex consoles. Choose predefined or custom roles, attach local project folders, connect agents through MCP messages, and review recorded test results and token usage. Writes through live references change the backing files. Removing an entry from an Env hides or detaches it. See the [AI Spaces workflow](docs/AI_SPACES_WORKFLOW.md).
 
 **File context menu (F11 / Alt+Enter):** compose a message with attachments in the macOS Mail sharing service, create a ZIP / tar.gz / tar.bz2 archive, or choose an installed application compatible with all selected files. FarshMac does not send email itself. Remote files are staged locally for external applications and retained until the FarshMac window closes.
 
@@ -29,15 +31,15 @@ FarshMac uses a Cocoa window and an offline WebKit/xterm.js interface. It is an 
 
 ## Download
 
-[**Download the latest preview →**](https://github.com/ikimpriv/FarshMac/releases/tag/v0.28.0)
+[**Download the latest preview →**](https://github.com/ikimpriv/FarshMac/releases/tag/v0.29.0)
 
 Unzip the universal macOS archive and move **FarshMac.app** to Applications. Apple Silicon and Intel executables are included. The release includes a SHA-256 checksum.
 
-**Early preview:** builds use a persistent self-signed certificate, not Developer ID or notarization. macOS may require per-app approval in **System Settings → Privacy & Security**. Full Disk Access is a separate, optional permission for protected folders. See the [release notes](docs/releases/v0.28.0.md) for installation details and known limitations.
+**Early preview:** builds use a persistent self-signed certificate, not Developer ID or notarization. macOS may require per-app approval in **System Settings → Privacy & Security**. Full Disk Access is a separate, optional permission for protected folders. See the [release notes](docs/releases/v0.29.0.md) for installation details and known limitations.
 
 ## Features
 
-- Two file panels, masks and selection, window bookmarks for folders and documents, sorting, directory sizes, and multiple windows with saved positions and folders.
+- Two file panels, masks and selection, shared persistent bookmarks for folders and local documents, sorting, directory sizes, and multiple windows with saved positions and folders.
 - Persistent bash, sh, or zsh terminal with bidirectional folder synchronization, color, mouse support, and bounded scrollback spooled to temporary files.
 - Internal viewer and editor, Chroma syntax highlighting, autoindent, search, and external application integration.
 - On-demand iCloud / macOS File Provider materialization for F3, F4 and Quick view. Esc cancels FarshMac’s wait; the provider may continue its download in the background.
@@ -112,7 +114,7 @@ Most ⌘ shortcuts also work with Ctrl (handy on external keyboards). Ctrl-only:
 | Ctrl+Insert / Cmd+C | Copy the command line or selected names (on `..`, the panel path) |
 | Shift+Enter | Open with macOS / Finder (the parent entry opens the current folder; launches `.app` bundles; Enter enters them as folders) |
 | Ctrl+Q / Ctrl+L | Toggle quick view / information in the other panel |
-| ⌘⌥0…9 / ⌘0…9 | Save / go to a bookmark, the same keys as in the viewer/editor. A folder bookmark remembers the folder and the file under the cursor. Bookmarks are shared with the viewer/editor and belong to the window: they are not saved and other windows do not see them |
+| ⌘⌥0…9 / ⌘0…9 | Save / go to a bookmark from any panel or document window. Folder bookmarks retain the cursor; local document bookmarks retain the viewing or editing position. The slots are shared across windows and restored after relaunch |
 | Ctrl+↑/↓, Cmd+↑/↓ | Previous / next command from history |
 | Cmd+Shift+H | Shell command history (terminal mode): Enter to run, F4 to edit |
 | Cmd++ / Cmd+− | Font size larger / smaller (10–24); in terminal mode Cmd+= also zooms in and Cmd+0 resets, in panels Cmd+= opens the same local/remote folder or Kubernetes location in the other panel, unless either panel is Quick view |
@@ -135,6 +137,9 @@ In the viewer and editor:
 | Cmd+Left/Right, Cmd+Up/Down, Option+Left/Right | Editor: line start/end, document start/end, word movement |
 | Cmd+0…9 / Cmd+Option+0…9 | Go to / set a bookmark. Bookmarks are shared with the panels: a document bookmark reopens the file at the saved position from the panels or any other document (end of file if it shrank, nothing if the file is gone); a folder bookmark returns to the panels |
 | Ctrl+Insert / Shift+Delete | Copy / cut |
+| Alt+Enter | Editor: embedded YAML data menu for the field under the cursor or selected text; JSON ↔ YAML, Base64, JSON formatting, escaped YAML lines, and string array layouts |
+
+The data menu preserves the outer YAML string type, so converting JSON inside a `template` field produces a literal YAML string block. Arrays of strings can switch between `- "item"` lists and `["item"]` notation. Every transformation is one undoable edit; errors leave the document unchanged. Parsing runs in the background and can be cancelled with Esc. Automatic field detection is limited to a single YAML document of 512 KiB; in larger or incomplete files, select the embedded text (up to 512 KiB). JSON ↔ YAML preserves Go-template expressions used as values (such as `{{toJSON .Params.env}}`) without executing them; templates that control the document structure are not supported. Compact/format requires strict JSON. Base64 decoding accepts standard and URL-safe text; binary data is not inserted into the editor.
 
 The editor saves atomically and keeps extended attributes, ACLs and hidden/nodump flags; if some cannot be kept it reports "Saved; some attributes were not preserved". A failed save offers Retry / Save as… / Cancel; a file changed or deleted on disk asks before overwriting or recreating it; in an unwritable folder **Save in place** rewrites the file non-atomically and keeps hard links. Opening a file that probably cannot be saved asks View / Edit anyway / Cancel. Saving through a symbolic link writes the link target.
 

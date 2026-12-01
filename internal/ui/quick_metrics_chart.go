@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"farshmac/internal/metrics"
+	"farshmac/internal/podtoast"
 )
 
 func (a *App) quickMetricsPreview() *ImagePreview {
@@ -67,52 +68,86 @@ func quickMetricsSVG(c *compactMetricsPanel, theme string, width, height int) st
 	for i, scope := range scopes {
 		scopeIDs[scope] = i
 	}
-	count := 0
-	for _, enabled := range c.enabled {
-		if enabled {
-			count++
+	type chart struct {
+		group  int // -1 for device utilization, -2 for device memory.
+		title  string
+		series []metrics.Series
+	}
+	var charts []chart
+	for _, series := range deviceMetricSeries(c) {
+		group := -1
+		if series.Name == podtoast.DeviceMemoryMetric {
+			group = -2
+		}
+		charts = append(charts, chart{group: group, title: deviceMetricTitle(series), series: []metrics.Series{series}})
+	}
+	for group, name := range []string{"CPU", "Memory · " + quickMemoryNames[c.memoryMode], "Ephemeral storage"} {
+		if c.enabled[group] {
+			charts = append(charts, chart{group: group, title: name, series: groups[group]})
 		}
 	}
-	if count == 0 {
+	const footerHeight = 20
+	const minChartHeight = 110
+	available := height - footerHeight
+	deviceSVG, allocationHeight := deviceBars(c, width, height, fg)
+	if available-allocationHeight < minChartHeight && len(charts) != 0 {
+		deviceSVG, allocationHeight = "", 0
+	}
+	b.WriteString(deviceSVG)
+	available -= allocationHeight
+	if len(charts) == 0 && allocationHeight == 0 {
 		text(4, 22, "Enable CPU, Memory or Storage above", fg)
 	}
-	deviceSVG, deviceHeight := deviceBars(c, width, height, fg)
-	b.WriteString(deviceSVG)
-	rowHeight := (height - 20 - deviceHeight) / max(1, count)
-	if count > 0 && rowHeight < 68 {
-		text(4, 22, "More space needed; disable a metric above", fg)
+	if len(charts) != 0 && available < minChartHeight {
+		text(4, allocationHeight+22, "More space needed for metrics", fg)
 		b.WriteString("</g></svg>")
 		return b.String()
 	}
-	end := int64(0)
-	for _, list := range groups {
-		for _, series := range list {
-			for _, point := range series.Points {
-				end = max(end, point.Time)
+	perPage := max(1, available/minChartHeight)
+	pages := max(1, (len(charts)+perPage-1)/perPage)
+	page := c.legendPage % pages
+	var end int64
+	for _, chart := range charts {
+		for _, series := range chart.series {
+			if n := len(series.Points); n > 0 {
+				end = max(end, series.Points[n-1].Time)
 			}
 		}
 	}
-	top := deviceHeight
-	for group, name := range []string{"CPU", "Memory · " + quickMemoryNames[c.memoryMode], "Ephemeral storage"} {
-		if !c.enabled[group] {
-			continue
-		}
-		list := groups[group]
+	visibleCharts := charts[page*perPage : min(len(charts), (page+1)*perPage)]
+	rowHeight := available / max(1, len(visibleCharts))
+	maxLegendRows := 1
+	for _, chart := range visibleCharts {
+		maxLegendRows = max(maxLegendRows, len(chart.series))
+	}
+	// Give every plot the same height, including the space for its legend.
+	legendSpace := min(maxLegendRows, max(1, min(4, (rowHeight-76)/15)))
+	window := metrics.QuickHistoryWindow.Milliseconds()
+	left, right := min(96, width/3), width-8
+	titleEnd := right
+	if width >= 260 {
+		titleEnd -= 132
+	}
+	for i, chart := range visibleCharts {
+		top := allocationHeight + i*rowHeight
+		group, name, list := chart.group, chart.title, chart.series
 		sort.Slice(list, func(i, j int) bool { return metricScope(list[i].Descriptor) < metricScope(list[j].Descriptor) })
 		unit := func(v float64) string {
+			if group == -1 {
+				return fmt.Sprintf("%.0f%%", 100*min(1, max(0, v)))
+			}
 			if group == 0 {
 				return fmt.Sprintf("%.3g cores", v)
 			}
 			return humanSize(int64(v))
 		}
-		text(4, top+13, name, fg)
+		text(4, top+13, tail(name, max(1, (titleEnd-8)/8)), fg)
 		if len(list) == 0 {
 			text(4, top+32, "Unavailable / waiting for source", fg)
-			top += rowHeight
 			continue
 		}
 		// Use a common time axis and zero baseline, never compare raw counters.
-		start := end - 300000
+		start := end - window
 		maximum := 0.0
 		for _, s := range list {
 			for _, p := range s.Points {
@@ -123,7 +158,7 @@ func quickMetricsSVG(c *compactMetricsPanel, theme string, width, height int) st
 			}
 		}
 		var refs []metrics.Reference
-		if c.packet != nil && len(scopes) == 1 {
+		if group >= 0 && c.packet != nil && len(scopes) == 1 {
 			chosen := map[string]metrics.Reference{}
 			for _, ref := range c.packet.References {
 				if ref.Resource != []string{"cpu_cores", "memory_bytes", "ephemeral_storage_bytes"}[group] {
@@ -145,29 +180,31 @@ func quickMetricsSVG(c *compactMetricsPanel, theme string, width, height int) st
 			}
 			sort.Slice(refs, func(i, j int) bool { return refs[i].Value > refs[j].Value })
 		}
-		maximum, refs = quickMetricScale(maximum, refs, group != 0)
-		legendRows := min(len(list), max(1, min(4, (rowHeight-73)/15)))
+		if group == -1 {
+			maximum = 1
+		} else {
+			maximum, refs = quickMetricScale(maximum, refs, group != 0)
+		}
+		legendRows := min(len(list), legendSpace)
 		plotTop := top + 28
-		plotBottom := max(plotTop+12, top+rowHeight-legendRows*15-36)
+		plotBottom := top + rowHeight - legendSpace*15 - 36
 
 		// Reserve a value-axis gutter; quarter divisions carry actual units.
-		left, right := min(96, width/3), max(97, width-8)
-		if right <= left {
-			right = left + 1
-		}
 		for i := 0; i <= 4; i++ {
 			y := plotTop + (plotBottom-plotTop)*i/4
 			fmt.Fprintf(&b, `<path class="value-grid" d="M%d %d H%d" fill="none" stroke="%s" stroke-opacity="0.30"/>`, left, y, right, fg)
 			fmt.Fprintf(&b, `<text class="value-tick" x="%d" y="%d" text-anchor="end" font-size="11" fill="%s">%s</text>`, left-8, y+4, fg, html.EscapeString(unit(maximum*float64(4-i)/4)))
 		}
-		text(max(left, width-140), top+13, time.UnixMilli(end).Local().Format("15:04:05")+" latest", fg)
-		divisions := 5
+		if width >= 260 && end != 0 {
+			text(titleEnd, top+13, time.UnixMilli(end).Local().Format("15:04:05")+" latest", fg)
+		}
+		divisions := 4
 		if right-left < 300 {
 			divisions = 2
 		}
 		for i := 0; i <= divisions; i++ {
 			x := left + (right-left)*i/divisions
-			label := fmt.Sprintf("−%g min", 5*float64(divisions-i)/float64(divisions))
+			label := fmt.Sprintf("−%g min", metrics.QuickHistoryWindow.Minutes()*float64(divisions-i)/float64(divisions))
 			anchor := "middle"
 			if i == 0 {
 				anchor = "start"
@@ -230,13 +267,16 @@ func quickMetricsSVG(c *compactMetricsPanel, theme string, width, height int) st
 					pen = false
 				}
 				previous = p.Time
-				x := float64(left) + float64(p.Time-start)/300000*float64(right-left)
-				y := float64(plotBottom) - max(0, *v)/maximum*float64(plotBottom-plotTop)
+				x := float64(left) + float64(p.Time-start)/float64(window)*float64(right-left)
+				y := float64(plotBottom) - min(maximum, max(0, *v))/maximum*float64(plotBottom-plotTop)
 				command := "L"
 				if !pen {
 					command = "M"
 				}
 				fmt.Fprintf(&points, "%s%.2f %.2f ", command, x, y)
+				if !pen {
+					points.WriteString("h-0.1 ")
+				}
 				pen = true
 			}
 			fmt.Fprintf(&b, `<path d="%s" fill="none" stroke="%s" stroke-width="2" vector-effect="non-scaling-stroke"/>`, points.String(), color)
@@ -252,7 +292,7 @@ func quickMetricsSVG(c *compactMetricsPanel, theme string, width, height int) st
 				}
 			}
 			label := metricScope(s.Descriptor) + "  " + value
-			if c.packet != nil && len(s.Points) > 0 {
+			if group >= 0 && c.packet != nil && len(s.Points) > 0 {
 				v := compactSeriesValue(s, s.Points[len(s.Points)-1])
 				for _, ref := range c.packet.References {
 					if ref.Bound == "allocatable" && ref.Resource == []string{"cpu_cores", "memory_bytes", "ephemeral_storage_bytes"}[group] && metricScope(ref.Descriptor) == metricScope(s.Descriptor) && ref.Value > 0 && v != nil {
@@ -265,11 +305,10 @@ func quickMetricsSVG(c *compactMetricsPanel, theme string, width, height int) st
 		if pages > 1 {
 			text(4, top+rowHeight-2, fmt.Sprintf("PgUp/PgDn · legend %d/%d", c.legendPage%pages+1, pages), fg)
 		}
-		top += rowHeight
 	}
-	status := "5 min · separate line per container"
+	status := fmt.Sprintf("%g min · separate line per container", metrics.QuickHistoryWindow.Minutes())
 	if strings.HasPrefix(c.title, "Nodes ·") {
-		status = "Pod usage · excludes host processes · devices show reservations"
+		status = "Pod CPU/memory · excludes host processes"
 	}
 	if c.packet != nil {
 		if c.packet.Limit || len(quickSeriesIDs(c.packet.Catalog)) > metrics.MaxSelected {
@@ -285,6 +324,9 @@ func quickMetricsSVG(c *compactMetricsPanel, theme string, width, height int) st
 				}
 			}
 		}
+	}
+	if pages > 1 {
+		status = fmt.Sprintf("Charts %d/%d · PgUp/PgDn · %s", page+1, pages, status)
 	}
 	text(4, height-3, status, fg)
 	b.WriteString("</g></svg>")

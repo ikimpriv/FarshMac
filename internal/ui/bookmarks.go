@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,11 +11,10 @@ import (
 	"farshmac/internal/remotefs"
 )
 
-// bookmark is one of the ten window-scoped bookmarks 0…9. A folder bookmark
+// bookmark is one of the ten shared bookmarks 0…9. A folder bookmark
 // remembers a panel folder (local, remote or inside an archive) and the entry
 // under the cursor; a document bookmark remembers a file open in the viewer
-// or editor and the position in it. Bookmarks belong to one window instance:
-// they are not shared between windows and are not saved.
+// or editor and the position in it.
 type bookmark struct {
 	Connection *recentConnection
 	Kind       string           // "folder" or "document"
@@ -26,7 +26,9 @@ type bookmark struct {
 	Edit, Help bool        // Document: editor rather than viewer; the F1 help text.
 	Row, Col   int         // Document: text position; survives the file changing length.
 	View       docPosition // Document: exact view when the text there is unchanged.
-	ScreenID   int         // Document: its screen while open.
+	ScreenID   int         `json:"-"` // Document: its screen while open.
+	owner      *byte
+	transient  bool
 }
 
 func (b bookmark) label() string {
@@ -48,11 +50,59 @@ func (b bookmark) label() string {
 	}
 }
 
-func (a *App) setBookmark(n int, b bookmark) {
+func (g *WindowGroup) shareBookmarks(a *App) {
+	a.Bookmarks = g.bookmarks
+	a.bookmarkPath = g.bookmarkPath
+}
+
+func (g *WindowGroup) loadBookmarks(path string) error {
+	data, err := readConfigFile(path)
+	if err == nil {
+		var slots map[int]bookmark
+		if err = json.Unmarshal(data, &slots); err != nil {
+			if backup, renameErr := preserveBrokenConfig(path); renameErr == nil {
+				g.bookmarkPath = path
+				for _, a := range g.Apps {
+					g.shareBookmarks(a)
+				}
+				return fmt.Errorf("bookmarks.json is damaged; saved as %s", filepath.Base(backup))
+			}
+			return fmt.Errorf("cannot read bookmarks: %w", err)
+		}
+		for n, b := range slots {
+			if n >= 0 && n <= 9 && b.Path != "" && (b.Kind == "folder" || b.Kind == "document" && !b.Help) {
+				g.bookmarks[n] = b
+			}
+		}
+	} else if !os.IsNotExist(err) {
+		return fmt.Errorf("cannot read bookmarks: %w", err)
+	}
+	g.bookmarkPath = path
+	for _, a := range g.Apps {
+		g.shareBookmarks(a)
+	}
+	return nil
+}
+
+func (a *App) setBookmark(n int, b bookmark) error {
 	if a.Bookmarks == nil {
 		a.Bookmarks = map[int]bookmark{}
 	}
 	a.Bookmarks[n] = b
+	if a.bookmarkPath == "" {
+		return nil
+	}
+	saved := make(map[int]bookmark, len(a.Bookmarks))
+	for n, slot := range a.Bookmarks {
+		if !slot.transient && !slot.Help {
+			saved[n] = slot
+		}
+	}
+	data, err := json.MarshalIndent(saved, "", "  ")
+	if err != nil {
+		return err
+	}
+	return writeConfigAtomically(a.bookmarkPath, ".bookmarks-*", data)
 }
 
 // bookmarkDigit is the 0…9 of a bookmark key, from the physical key because
@@ -136,15 +186,29 @@ func (a *App) saveFolderBookmark(n int) {
 	if p.Archive != nil {
 		b.Archive = p.Archive.Path
 	}
-	a.setBookmark(n, b)
+	if err := a.setBookmark(n, b); err != nil {
+		a.error(fmt.Errorf("save bookmark: %w", err))
+		return
+	}
 	a.Status = fmt.Sprintf("Bookmark %d saved: %s", n, b.label())
 	a.dirty = true
 }
 
 func (a *App) saveDocumentBookmark(d *Document, n int) {
 	at := d.Pos(d.Cursor)
-	a.setBookmark(n, bookmark{Kind: "document", Path: d.Path, Edit: d.Edit, Help: d.Help, ScreenID: d.ScreenID, Row: at.Row, Col: at.Col, View: d.pos()})
+	if a.bookmarkOwner == nil {
+		a.bookmarkOwner = new(byte)
+	}
+	b := bookmark{Kind: "document", Path: d.Path, Edit: d.Edit, Help: d.Help, ScreenID: d.ScreenID,
+		Row: at.Row, Col: at.Col, View: d.pos(), owner: a.bookmarkOwner, transient: d.TempDir != "" || d.Source != nil}
+	if err := a.setBookmark(n, b); err != nil {
+		a.error(fmt.Errorf("save bookmark: %w", err))
+		return
+	}
 	a.Status = fmt.Sprintf("Bookmark %d saved", n)
+	if b.transient || b.Help {
+		a.Status += " for this session"
+	}
 }
 
 // goBookmark jumps to bookmark n from the panels or from any document screen.
@@ -245,7 +309,7 @@ func (p *Panel) placeCursor(name string) {
 func (a *App) goDocumentBookmark(n int, b bookmark) {
 	all := a.screenDocuments()
 	for _, d := range all {
-		if d.ScreenID == b.ScreenID {
+		if b.owner != nil && b.owner == a.bookmarkOwner && d.ScreenID == b.ScreenID {
 			a.jumpToBookmark(d, b)
 			return
 		}
@@ -273,8 +337,6 @@ func (a *App) goDocumentBookmark(n int, b bookmark) {
 	}
 	a.openDocumentThen(b.Path, b.Edit, func(d *Document) {
 		a.showDocument(d)
-		b.ScreenID = d.ScreenID
-		a.Bookmarks[n] = b
 		d.restoreBookmark(b)
 	})
 }
@@ -307,12 +369,16 @@ func (a *App) openDocumentThen(path string, edit bool, shown func(*Document)) {
 // the remembered line and column, or to the end of a file that shrank.
 func (d *Document) restoreBookmark(b bookmark) {
 	p := b.View
+	p.Cursor, p.Offset, p.Column, p.ViewStart = max(0, p.Cursor), max(0, p.Offset), max(0, p.Column), max(0, p.ViewStart)
+	p.ByteOffset = max(0, p.ByteOffset)
 	if d.File != nil {
 		p.ByteOffset = max(0, min(p.ByteOffset, max(int64(0), d.Size-1)))
 		d.restore(p)
 		return
 	}
 	lines := len(d.Lines())
+	p.Offset = min(p.Offset, lines-1)
+	p.ViewStart = min(p.ViewStart, len(d.Text))
 	if p.Cursor <= len(d.Text) && b.Row < lines && d.At(b.Row, b.Col) == p.Cursor {
 		d.restore(p)
 		return

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"farshmac/internal/metrics"
+	"farshmac/internal/podtoast"
 )
 
 func TestDetachedMetricsSurvivesParentClose(t *testing.T) {
@@ -74,15 +75,21 @@ func TestCompactMetricsControlsAndCancellation(t *testing.T) {
 	}
 	defer a.Close()
 	stopped := make(chan struct{})
-	session := metrics.NewSession("pod/app", []metrics.Target{{ID: "one", Fetch: func(context.Context) ([]byte, error) {
-		return []byte("# TYPE podtoast_memory_usage_bytes gauge\npodtoast_memory_usage_bytes 1048576\n"), nil
+	const devices = "# TYPE " + podtoast.DeviceUtilizationMetric + " gauge\n" +
+		podtoast.DeviceUtilizationMetric + "{engine=\"core\"} 0.3\n" +
+		podtoast.DeviceUtilizationMetric + "{engine=\"dma\"} 0.5\n" +
+		podtoast.DeviceUtilizationMetric + "{engine=\"pcidma\"} 0.7\n" +
+		"# TYPE " + podtoast.DeviceMemoryMetric + " gauge\n" +
+		podtoast.DeviceMemoryMetric + "{driver=\"blaize\",device=\"accel0\",memory_scope=\"clients\"} 536870912\n"
+	session := metrics.NewQuickSession("pod/app", []metrics.Target{{ID: "one", Fetch: func(context.Context) ([]byte, error) {
+		return []byte(devices), nil
 	}}}, nil, func() { close(stopped) })
 	a.startCompactMetrics(session, "pod/app")
 	if a.Foreign != nil || a.TermVisible || a.Panels[1].View != "Quick view" || a.Active != 0 {
 		t.Fatal("compact metrics must occupy the neighboring panel")
 	}
 	deadline := time.Now().Add(time.Second)
-	for a.compactMetrics.packet == nil && time.Now().Before(deadline) {
+	for !a.compactMetrics.hasDMA && time.Now().Before(deadline) {
 		a.pollCompactMetrics()
 		time.Sleep(time.Millisecond)
 	}
@@ -91,6 +98,27 @@ func TestCompactMetricsControlsAndCancellation(t *testing.T) {
 		t.Fatal("compact panel not drawn")
 	}
 	a.Active = 1
+	deviceChart := func() string {
+		return quickMetricsSVG(a.compactMetrics, "Classic", 800, 720)
+	}
+	if svg := deviceChart(); !strings.Contains(svg, "one  30%") || strings.Contains(svg, "· dma") || strings.Contains(svg, "· pcidma") {
+		t.Fatal("DMA charts should start hidden", svg)
+	}
+	a.compactMetricsKey(Message{Key: "d"})
+	if svg := deviceChart(); !strings.Contains(svg, "one  50%") || !strings.Contains(svg, "one  70%") {
+		t.Fatal("D did not reveal previously collected DMA samples", svg)
+	}
+	a.compactMetricsKey(Message{Key: "d"})
+	if svg := deviceChart(); strings.Contains(svg, "· dma") || strings.Contains(svg, "· pcidma") {
+		t.Fatal("D did not hide DMA charts again", svg)
+	}
+	if svg := deviceChart(); strings.Contains(svg, "Device memory") {
+		t.Fatal("accelerator memory should start hidden", svg)
+	}
+	a.compactMetricsKey(Message{Key: "v"})
+	if svg := deviceChart(); !strings.Contains(svg, "Device memory") || !strings.Contains(svg, "one  512.0M") {
+		t.Fatal("V did not show accelerator memory in bytes", svg)
+	}
 	a.compactMetricsKey(Message{Key: "1"})
 	if a.compactMetrics.enabled[0] {
 		t.Fatal("CPU toggle failed")

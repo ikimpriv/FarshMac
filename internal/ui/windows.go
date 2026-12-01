@@ -10,6 +10,8 @@ import (
 // WindowGroup is owned by the native serial engine queue; each window owns its
 // panels, documents, terminal and operation. No App is shared between windows.
 type WindowGroup struct {
+	bookmarks        map[int]bookmark
+	bookmarkPath     string
 	historyCleanups  []<-chan struct{}
 	frames           map[int]WindowFrame
 	focused          int
@@ -33,7 +35,10 @@ type WindowGroup struct {
 }
 
 func NewWindowGroup(first *App) *WindowGroup {
-	return &WindowGroup{frames: map[int]WindowFrame{}, focused: 1, Apps: map[int]*App{1: first}, Order: []int{1}, next: 1, StartShell: true, Factory: func(l, r string) (*App, error) {
+	if first.Bookmarks == nil {
+		first.Bookmarks = make(map[int]bookmark)
+	}
+	return &WindowGroup{bookmarks: first.Bookmarks, frames: map[int]WindowFrame{}, focused: 1, Apps: map[int]*App{1: first}, Order: []int{1}, next: 1, StartShell: true, Factory: func(l, r string) (*App, error) {
 		return newApp(l, r, first.Async)
 	}}
 }
@@ -91,6 +96,7 @@ func (g *WindowGroup) NewWindow(parent int) (int, error) {
 	if g.StartShell && a.Term == nil {
 		a.StartTerminalOrRetry()
 	}
+	g.shareBookmarks(a)
 	g.next++
 	g.Apps[g.next] = a
 	g.Order = append(g.Order, g.next)
