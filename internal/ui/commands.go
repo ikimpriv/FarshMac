@@ -204,7 +204,7 @@ func (a *App) compareFolders() {
 	a.Status = "Marked files missing, different in size, or newer than the opposite panel (non-recursive)"
 }
 func (a *App) fileAttributes() {
-	if a.remoteUnsupported() {
+	if !a.requireFilePanel() || a.remoteUnsupported() {
 		return
 	}
 	if a.archiveReadOnly() {
@@ -266,6 +266,9 @@ func (a *App) createLink() {
 		return
 	}
 	p := &a.Panels[a.Active]
+	if !a.requireSingleItem(p) {
+		return
+	}
 	if len(p.Entries) == 0 || p.Entries[p.Cursor].Name == ".." {
 		a.Status = "Choose a file or folder to link to"
 		return
@@ -343,7 +346,7 @@ func linkCause(err error) error {
 }
 
 func (a *App) applyCommand() {
-	if a.remoteUnsupported() {
+	if !a.requireFilePanel() || a.remoteUnsupported() {
 		return
 	}
 	if a.archiveReadOnly() {
@@ -370,10 +373,13 @@ func (a *App) applyCommand() {
 	})
 }
 func (a *App) runUserCommand(command string) {
-	if a.remoteUnsupported() {
+	if !a.requireFilePanel() || a.remoteUnsupported() {
 		return
 	}
 	panel := &a.Panels[a.Active]
+	if !a.requireSingleItem(panel) {
+		return
+	}
 	p := panel.Current()
 	if panel.virtual(p) {
 		a.Status = "Use F5 to copy this archive item out before running commands on it"
@@ -383,6 +389,9 @@ func (a *App) runUserCommand(command string) {
 	a.execute()
 }
 func (a *App) userMenu() {
+	if !a.requireFilePanel() || !a.requireSingleItem(&a.Panels[a.Active]) {
+		return
+	}
 	items := []string{}
 	for _, c := range a.Settings.UserMenu {
 		items = append(items, c.Name)
@@ -521,6 +530,10 @@ func (a *App) updatePreview() {
 		return
 	}
 	source := &a.Panels[1-index]
+	if source.filePanelHidden() {
+		a.previewText = "Select an item in the other panel to preview it"
+		return
+	}
 	if a.updateFolderPreview(source) {
 		return
 	}

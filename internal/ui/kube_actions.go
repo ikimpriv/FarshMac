@@ -414,6 +414,9 @@ func (a *App) kubePods(level kubePath, obj *kube.Object) []*kube.Object {
 // kubeLogs shows the last lines of a container's log (Shift+F3). follow
 // streams them in the terminal area, which arrives with container support.
 func (a *App) kubeLogs(p *Panel, follow bool) {
+	if !a.requireSingleItem(p) {
+		return
+	}
 	k := p.Kube
 	level := p.kubeLevel()
 	obj := p.kubeCurrent()
@@ -496,6 +499,9 @@ func (a *App) kubeLogs(p *Panel, follow bool) {
 
 // kubeDescribe shows kubectl's describe output for the current entry.
 func (a *App) kubeDescribe(p *Panel) {
+	if !a.requireSingleItem(p) {
+		return
+	}
 	k := p.Kube
 	level := p.kubeLevel()
 	var ref kube.Ref
@@ -534,6 +540,9 @@ func (a *App) kubeRunInContainer(p *Panel, r kubePath, command string) {
 // kubeShell opens an interactive shell in the container under the cursor or
 // shown by the panel ("Open shell in container").
 func (a *App) kubeShell(p *Panel) {
+	if !a.requireSingleItem(p) {
+		return
+	}
 	if p == &a.Panels[a.Active] && a.showContainerTerminal() {
 		return
 	}

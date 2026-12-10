@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.30.0 — Direct SMB2/3 and selection-aware file operations
+
+- Browse SMB2/3 shares directly in FarshMac without mounting a macOS volume. Open SMB connections from Alt+F1 / Alt+F2, discover shares from a server address, or enter a share and folder directly. Save profiles and restore the last folder and cursor from recent connections. Passwords stay in memory.
+- Move all marked items with Shift+F6 to a folder on the active filesystem. Accept `..` for the parent folder and reject moves into the source folder or its descendants before moving files.
+- Show menus and actions that match the active panel and selection. Left and Right jump to the beginning and end of single-column file lists in Full, Wide, and Detailed modes.
+
 ## 0.29.0 — Accelerator metrics, persistent bookmarks, and YAML tools
 
 - Show Blaize GSP and NVIDIA utilization in Quick Live Metrics. Use a 20-minute chart window and share panel space equally among enabled charts. DMA and accelerator memory start hidden and can be enabled with D and V.

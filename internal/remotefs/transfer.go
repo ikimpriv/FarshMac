@@ -545,7 +545,7 @@ func applyPortableMetadata(d FS, src, dst string, info os.FileInfo, options Copy
 }
 
 // MetadataNotice explains what remote transfers never carry over.
-const MetadataNotice = "Remote transfers keep only mode and modification time.\nOwner/group, ACL, xattrs, flags, creation time and link metadata are not transferred."
+const MetadataNotice = "Remote transfers preserve modification time and permissions where supported.\nOwner/group, ACL, xattrs, flags, creation time and link metadata are not transferred."
 
 func portableMetadata(d FS, src, dst string, info os.FileInfo, options CopyOptions, o *fsops.Operation) error {
 	if !options.Metadata.Permissions && !options.Metadata.Attributes {
@@ -606,6 +606,15 @@ type canonicalFS interface {
 	Canonical(string) (string, error)
 }
 
+// DirectoryContains compares resolved directory paths. SMB can resolve
+// different spellings to one directory, including inside a folder being moved.
+func DirectoryContains(f FS, dir, candidate string) bool {
+	if c, ok := f.(canonicalFS); ok && strings.HasPrefix(c.Identity(), "smb:") {
+		dir, candidate = strings.ToLower(dir), strings.ToLower(candidate)
+	}
+	return dir == candidate || strings.HasPrefix(candidate, strings.TrimSuffix(dir, "/")+"/")
+}
+
 func validateRemotePair(source, target FS, pair Pair) error {
 	s, sok := source.(canonicalFS)
 	d, dok := target.(canonicalFS)
@@ -626,6 +635,9 @@ func validateRemotePair(source, target FS, pair Pair) error {
 	b, err := d.Canonical(path.Dir(pair.Destination))
 	if err != nil {
 		return err
+	}
+	if DirectoryContains(source, a, b) {
+		return fmt.Errorf("destination is inside source")
 	}
 	b = path.Join(b, path.Base(pair.Destination))
 	if a == b || strings.HasPrefix(b, a+"/") {

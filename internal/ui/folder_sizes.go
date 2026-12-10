@@ -70,7 +70,7 @@ func folderSizeLabel(r folderSizeResult, human bool) string {
 	return size
 }
 func (a *App) calculateFolderSizes(all bool) {
-	if a.Busy || a.closed {
+	if a.Busy || a.closed || !a.requireFilePanel() {
 		return
 	}
 	index := a.Active

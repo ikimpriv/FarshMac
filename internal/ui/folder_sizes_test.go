@@ -30,7 +30,7 @@ func TestFolderSizesSortAndSelectedF3(t *testing.T) {
 	p.HideHidden = true
 	selectEntry(t, p, "large")
 	p.Marked = map[string]bool{"large": true, "small": true}
-	a.folderSize()
+	a.key(Message{Key: "F3"})
 	waitWork(t, a)
 	if p.folderSizes["large"].Bytes != 17000 || p.folderSizes["small"].Bytes != 8 {
 		t.Fatal(p.folderSizes)

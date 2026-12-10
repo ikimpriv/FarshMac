@@ -107,6 +107,22 @@ func (a *App) deleteConnectionProfile(profile remotefs.Config) error {
 	})
 }
 
+func (a *App) confirmDeleteConnectionProfile(profile remotefs.Config, reopen func()) {
+	a.confirm("Delete connection profile", "Remove "+profile.Label()+profile.Directory+" from connections.json?", []string{"Delete", "Cancel"}, func(i int) {
+		if i != 0 {
+			reopen()
+			return
+		}
+		if err := a.deleteConnectionProfile(profile); err != nil {
+			a.Status = "Profile not deleted: " + err.Error()
+			return
+		}
+		delete(a.smbPasswords, profile.Label())
+		reopen()
+		a.Status = "Deleted " + profile.Label() + profile.Directory
+	})
+}
+
 // editConnectionProfiles re-reads connections.json so other windows and
 // instances keep their profiles. Callers hold profilesMu.
 func (a *App) editConnectionProfiles(edit func([]remotefs.Config) []remotefs.Config) error {

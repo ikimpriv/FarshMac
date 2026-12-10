@@ -351,6 +351,7 @@ type App struct {
 	documentScrollbarDrag bool
 	restoreNextConnection bool
 	requestedRestore      *recentConnection
+	smbPasswords          map[string]string
 	recentSavedAt         time.Time
 	terminalHistoryState
 	terminalKey     string
@@ -1004,29 +1005,38 @@ func (a *App) key(m Message) {
 		}
 		return
 	}
-	if a.Menu == nil && a.infoPanelKey(m) {
+	if a.Menu != nil {
+		a.menuKey(m)
+		return
+	}
+	active := &a.Panels[a.Active]
+	if a.trafficKey(m) || a.compactMetricsKey(m) || a.infoPanelKey(m) || active.View == "Quick view" && a.quickViewKey(m) {
+		return
+	}
+	if active.filePanelHidden() && !a.keyOutsideFileList(m) {
+		a.requireFilePanel()
 		return
 	}
 	// Printable Option shortcuts and an existing query take precedence over
 	// selection punctuation. Explicit numeric-keypad shortcuts remain intact.
-	if a.Menu == nil && !m.Ctrl && !m.Meta && len([]rune(m.Key)) == 1 && !strings.HasPrefix(m.Code, "Numpad") && a.fastFindKey(m) {
+	if !m.Ctrl && !m.Meta && len([]rune(m.Key)) == 1 && !strings.HasPrefix(m.Code, "Numpad") && a.fastFindKey(m) {
 		return
 	}
-	if a.Menu == nil && a.selectionKey(m) {
+	if a.selectionKey(m) {
 		return
 	}
-	if p := &a.Panels[a.Active]; a.Menu == nil && p.kind() != backendLocal && p.backend().Key(a, p, m) {
+	if active.kind() != backendLocal && active.backend().Key(a, active, m) {
 		return
 	}
-	if a.Menu == nil && a.panelBookmarkKey(m) {
+	if a.panelBookmarkKey(m) {
 		return
 	}
-	if a.Menu == nil && !m.Meta && !m.Ctrl && !m.Alt && (m.Key == "Delete" || m.Key == "F8" && m.Shift) {
+	if !m.Meta && !m.Ctrl && !m.Alt && (m.Key == "Delete" || m.Key == "F8" && m.Shift) {
 		a.FastFind = nil
 		a.deleteSelected(m.Shift)
 		return
 	}
-	if a.Menu == nil && m.Key == "Enter" && m.Shift && !m.Meta && !m.Ctrl && !m.Alt {
+	if m.Key == "Enter" && m.Shift && !m.Meta && !m.Ctrl && !m.Alt {
 		a.FastFind = nil
 		a.openSystemSelected()
 		return
@@ -1035,7 +1045,7 @@ func (a *App) key(m Message) {
 		a.stopForeign()
 		return
 	}
-	if a.Menu == nil && m.Meta && m.Shift && !m.Ctrl && !m.Alt && (m.Code == "Period" || m.Key == "." || m.Key == ">") {
+	if m.Meta && m.Shift && !m.Ctrl && !m.Alt && (m.Code == "Period" || m.Key == "." || m.Key == ">") {
 		a.FastFind = nil
 		a.Settings.ShowHidden = !a.Settings.ShowHidden
 		for i := range a.Panels {
@@ -1045,26 +1055,17 @@ func (a *App) key(m Message) {
 		a.refresh()
 		return
 	}
-	if a.Menu == nil && a.fastFindKey(m) {
+	if a.fastFindKey(m) {
 		return
 	}
 	if (m.Key == "F3" || m.Key == "F4") && m.Shift && (m.Meta || m.Ctrl) {
 		a.openConfigured(m.Key == "F4", false, true)
 		return
 	}
-	if a.Menu == nil && a.Form == nil && a.Dialog == nil && a.trafficKey(m) {
+	if a.farPanelKey(m) {
 		return
 	}
-	if a.Menu == nil && a.Form == nil && a.Dialog == nil && a.compactMetricsKey(m) {
-		return
-	}
-	if a.Menu == nil && a.Form == nil && a.Dialog == nil && a.Panels[a.Active].View == "Quick view" && a.quickViewKey(m) {
-		return
-	}
-	if a.Menu == nil && a.farPanelKey(m) {
-		return
-	}
-	if (m.Meta || m.Ctrl) && !m.Alt && a.Menu == nil {
+	if (m.Meta || m.Ctrl) && !m.Alt {
 		if m.Shift && (m.Key == "\\" || m.Key == "|") {
 			a.matchOtherPanel()
 			return
@@ -1105,6 +1106,9 @@ func (a *App) key(m Message) {
 	}
 	if m.Key == "F10" && m.Shift {
 		last := a.lastMenu
+		sections := a.menuSections()
+		last.Column = min(last.Column, len(sections)-1)
+		last.Row = min(last.Row, len(sections[last.Column].Items)-1)
 		a.Menu = &last
 		return
 	}
@@ -1114,10 +1118,6 @@ func (a *App) key(m Message) {
 	}
 	if m.Key == "F12" {
 		a.screenMenu()
-		return
-	}
-	if a.Menu != nil {
-		a.menuKey(m)
 		return
 	}
 	if m.Meta {
@@ -1187,10 +1187,14 @@ func (a *App) key(m Message) {
 	case "ArrowLeft":
 		if panelColumns(p) > 1 {
 			p.Cursor = max(0, p.Cursor-(a.Rows-9))
+		} else if p.endKeysView() {
+			p.Cursor = 0
 		}
 	case "ArrowRight":
 		if panelColumns(p) > 1 {
-			p.Cursor = min(len(p.Entries)-1, p.Cursor+a.Rows-9)
+			p.Cursor = max(0, min(len(p.Entries)-1, p.Cursor+a.Rows-9))
+		} else if p.endKeysView() {
+			p.Cursor = max(0, len(p.Entries)-1)
 		}
 	case "Home":
 		p.Cursor = 0
@@ -1268,9 +1272,6 @@ func (a *App) function(n int) {
 	case 2:
 		a.userMenu()
 	case 3, 4:
-		if n == 4 && !p.can(capEdit) && p.backend().Open(a, p, true) {
-			return
-		}
 		a.openConfigured(n == 4, false, false)
 	case 5, 6:
 		a.transferDialog(n == 6)
@@ -1309,7 +1310,7 @@ func (a *App) function(n int) {
 	case 9:
 		column := 0
 		if a.Active == 1 {
-			column = 4
+			column = len(a.menuSections()) - 1
 		}
 		a.Menu = &MenuState{Column: column}
 	case 10:
@@ -1525,7 +1526,11 @@ func (a *App) click(m Message) {
 		if !a.Settings.ShowKeys {
 			return
 		}
-		a.function(min(10, m.X*10/a.Cols+1))
+		index := max(0, min(9, m.X*10/a.Cols))
+		if a.panelKeys()[index] != "" {
+			a.key(Message{Key: "F" + strconv.Itoa(index+1), Shift: a.mods&modShift != 0,
+				Ctrl: a.mods&modCtrl != 0, Alt: a.mods&modAlt != 0, Meta: a.mods&modMeta != 0})
+		}
 		return
 	}
 	if a.compactMetricsClick(m) || a.infoPanelClick(m) || a.quickViewClick(m) {
@@ -1893,7 +1898,9 @@ func (a *App) insertFilename() {
 		return
 	}
 	p := &a.Panels[a.Active]
-
+	if !a.requireSingleItem(p) {
+		return
+	}
 	if p.Cursor < 0 || p.Cursor >= len(p.Entries) {
 		return
 	}

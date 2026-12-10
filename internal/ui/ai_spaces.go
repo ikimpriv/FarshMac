@@ -568,6 +568,9 @@ func (a *App) aiContextItems(p *Panel) []menuItem {
 		return []menuItem{host}
 	}
 	if level == 1 {
+		if !p.actionContext().allows(panelSingleItemAction) {
+			return []menuItem{host}
+		}
 		if len(p.Entries) == 0 || p.Entries[p.Cursor].Name == ".." {
 			return nil
 		}
@@ -642,7 +645,7 @@ func (a *App) aiContextItems(p *Panel) []menuItem {
 		return []menuItem{addAgents, communication, messages, mcpLog, usage, host}
 	}
 	items := []menuItem{addAgents, communication, messages, mcpLog, usage, host}
-	if len(p.Entries) > 0 && p.aiAgent(p.Entries[p.Cursor].Name) {
+	if p.actionContext().allows(panelSingleItemAction) && len(p.Entries) > 0 && p.aiAgent(p.Entries[p.Cursor].Name) {
 		name := p.Entries[p.Cursor].Name
 		items = append(items, menuItem{"Agent settings…", "", func() {
 			a.aiAgentSettingsForm("Settings of "+env+"/"+name, name, store.Settings(space, env, name), func(next aispaces.AgentSettings) error { return store.SetSettings(space, env, name, next) })

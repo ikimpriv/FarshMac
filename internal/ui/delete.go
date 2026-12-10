@@ -14,10 +14,11 @@ func (a *App) deleteSelected(permanent bool) {
 		return
 	}
 
-	if p := &a.Panels[a.Active]; p.backend().Delete(a, p, permanent) {
+	p := &a.Panels[a.Active]
+	if !a.requirePanelAction(p, panelDeleteAction) || p.backend().Delete(a, p, permanent) {
 		return
 	}
-	paths := a.Panels[a.Active].Selected()
+	paths := p.Selected()
 	if len(paths) == 0 {
 		return
 	}

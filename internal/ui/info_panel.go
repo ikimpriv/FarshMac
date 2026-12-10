@@ -196,7 +196,7 @@ func (a *App) infoPanelKey(m Message) bool {
 		a.settingsMenu("Info panel settings")
 		return true
 	}
-	if m.Ctrl || m.Meta || m.Alt {
+	if m.Ctrl || m.Meta || m.Alt || m.Shift {
 		return false
 	}
 	switch m.Key {

@@ -63,7 +63,7 @@ func panelConnection(p *Panel) (recentConnection, bool) {
 	return r, true
 }
 
-// The list shown in menus is limited to five; stored locations are not.
+// The list shown in menus is limited to 15; stored locations are not.
 func saveRecentConnection(r recentConnection, touch bool) error {
 	profilesMu.Lock()
 	defer profilesMu.Unlock()
@@ -113,6 +113,7 @@ func (a *App) connectionMenuItems(index int) []menuItem {
 		{"AI Spaces", "", func() { a.openAISpaces(index) }},
 		{"Docker…", "", func() { a.dockerConnections(index) }},
 		{"Kubernetes cluster…", "", func() { a.Active = index; a.kubeConnectionForm(index, kube.Profile{}) }},
+		{"SMB connections…", "", func() { a.smbConnections(index) }},
 		{"FTP / SFTP connections…", "", func() { a.Active = index; a.networkMenu() }},
 	}
 	records := readRecentConnections()
@@ -146,6 +147,10 @@ func (a *App) openRecentConnection(index int, r recentConnection) {
 				c = *live
 				break
 			}
+		}
+		if c.Protocol == "smb" {
+			a.openSavedSMB(index, c, &r)
+			return
 		}
 		a.connectCursor = r.Cursor
 		a.restoreNextConnection = true

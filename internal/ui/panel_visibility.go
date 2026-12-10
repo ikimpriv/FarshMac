@@ -59,10 +59,91 @@ func (p *Panel) filePanelHidden() bool {
 	return p.Hidden || p.View == "Quick view" || p.View == "Info panel"
 }
 
+func (p *Panel) auxiliaryView() bool {
+	return p.Hidden || auxiliaryViewName(p.View)
+}
+
+func auxiliaryViewName(view string) bool {
+	return view == "Quick view" || view == "Info panel" || view == "Tree panel"
+}
+
+// Keys handled by the preview/info panel itself run first. The remaining
+// shortcuts here belong to the window, command line or panel switcher.
+func (a *App) keyOutsideFileList(m Message) bool {
+	cmd := m.Ctrl || m.Meta
+	switch m.Key {
+	case "Tab", "Escape", "F1", "F2", "F9", "F10", "F12":
+		return m.Key != "F2" || cmd || m.Alt
+	case "F8":
+		return m.Alt && !cmd && !m.Shift
+	case "F11":
+		return !cmd && !m.Shift
+	case "Enter":
+		return !cmd && !m.Shift && (m.Alt || a.Command != "")
+	case "ArrowUp", "ArrowDown":
+		return cmd && !m.Alt
+	case "Backspace":
+		return a.Command != ""
+	case " ":
+		return m.Meta || a.Command != ""
+	}
+	switch strings.ToLower(m.Key) {
+	case "u", "p", "b", "e", "x", "y":
+		return cmd && !m.Alt
+	}
+	return !m.Alt && !cmd && len([]rune(m.Key)) == 1
+}
+
+func (a *App) auxiliaryMenu() (string, []menuItem) {
+	p := &a.Panels[a.Active]
+	if !p.auxiliaryView() {
+		return "", nil
+	}
+	index := a.Active
+	items := []menuItem{{"Return to file panel", "", func() {
+		view := p.lastFileView
+		if old, ok := p.viewReturns[p.View]; ok {
+			delete(p.viewReturns, p.View)
+			if !auxiliaryViewName(old.View) {
+				view = old.View
+			}
+		}
+		if metrics := a.compactMetrics; metrics != nil && metrics.index == index && !auxiliaryViewName(metrics.previous.View) {
+			view = metrics.previous.View
+		}
+		a.setView(index, view)
+	}}}
+	if p.Hidden {
+		return "Panel", items
+	}
+	if a.compactMetrics != nil && a.compactMetrics.index == index {
+		state := a.compactMetrics
+		pause := "Pause"
+		if state.paused {
+			pause = "Resume"
+		}
+		return "Metrics", append(items, menuItem{pause, "P", func() { a.compactMetricsKey(Message{Key: "p"}) }},
+			menuItem{"Memory metric…", "M", a.chooseQuickMemory})
+	}
+	switch p.View {
+	case "Info panel":
+		if a.infoDescriptionPaths[index] != "" {
+			items = append(items,
+				menuItem{"View folder description", "F3", func() { a.infoPanelKey(Message{Key: "F3"}) }},
+				menuItem{"Edit folder description", "F4", func() { a.infoPanelKey(Message{Key: "F4"}) }})
+		}
+		return "Info", append(items, menuItem{"Info panel settings…", "⌃F12", func() { a.settingsMenu("Info panel settings") }})
+	case "Tree panel":
+		return "Folders", append(items, menuItem{"Folder size", "F3", a.folderSize}, menuItem{"Make folder…", "F7", func() { a.function(7) }})
+	default:
+		return "Preview", items
+	}
+}
+
 // requireFilePanel returns true when the active panel shows its entries. It
 // otherwise leaves the panel untouched and explains how to reach a file panel.
 func (a *App) requireFilePanel() bool {
-	if !a.Panels[a.Active].filePanelHidden() {
+	if (panelActionContext{panel: &a.Panels[a.Active]}).allows(panelListAction) {
 		return true
 	}
 	a.FastFind = nil

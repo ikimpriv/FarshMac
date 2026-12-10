@@ -101,6 +101,95 @@ func TestQuickViewSingleClickActivatesPanel(t *testing.T) {
 	}
 }
 
+func TestAuxiliaryPanelUsesOwnContext(t *testing.T) {
+	for view, menu := range map[string]string{"Quick view": "Preview", "Info panel": "Info", "Tree panel": "Folders"} {
+		t.Run(view, func(t *testing.T) {
+			a, _ := visibilityFixture(t)
+			a.Active = 0
+			a.setView(1, view)
+			a.key(Message{Key: "Tab"})
+			if a.Active != 1 || a.menuSections()[1].Name != menu {
+				t.Fatal("active panel context did not follow Tab")
+			}
+			other := a.Panels[0].View
+			a.key(Message{Key: "q", Ctrl: true})
+			if a.Panels[0].View != other || a.Panels[1].View != view {
+				t.Fatal("Ctrl+Q changed a panel from an auxiliary context")
+			}
+			a.key(Message{Key: "F11"})
+			if a.Form == nil || a.Form.Title != menu || a.Form.Choice[0] != "Return to file panel" {
+				t.Fatalf("wrong context menu: %+v", a.Form)
+			}
+			a.key(Message{Key: "Enter"})
+			if a.Panels[1].auxiliaryView() || a.menuSections()[1].Name != "Files" {
+				t.Fatal("file context did not return")
+			}
+		})
+	}
+}
+
+func TestFileListHorizontalEnds(t *testing.T) {
+	a, _ := visibilityFixture(t)
+	a.Active = 0
+	for _, view := range []string{"Full", "Wide", "Detailed"} {
+		t.Run(view, func(t *testing.T) {
+			a.setView(0, view)
+			p := &a.Panels[0]
+			selectEntry(t, p, "a.txt")
+			a.key(Message{Key: "ArrowRight"})
+			if p.Cursor != len(p.Entries)-1 {
+				t.Fatal("Right did not reach the last entry")
+			}
+			a.key(Message{Key: "ArrowLeft"})
+			if p.Cursor != 0 {
+				t.Fatal("Left did not reach the first entry")
+			}
+		})
+	}
+}
+
+func TestSelectionDisablesSingleItemControls(t *testing.T) {
+	a, _ := visibilityFixture(t)
+	a.Active = 0
+	p := &a.Panels[0]
+	selectEntry(t, p, "b.txt")
+	p.Marked = map[string]bool{"a.txt": true, "dir": true}
+	for _, key := range []Message{
+		{Key: "Enter"}, {Key: "Enter", Shift: true}, {Key: "F3"}, {Key: "F4"},
+		{Key: "F6", Alt: true}, {Key: "F2", Shift: true},
+	} {
+		a.key(key)
+		if a.Form != nil || a.Dialog != nil || a.Doc != nil || a.Busy {
+			t.Fatalf("%+v acted on a partial selection", key)
+		}
+	}
+	sections := a.menuSections()
+	for row, item := range sections[1].Items {
+		if item.Label != "Edit" {
+			continue
+		}
+		a.Menu = &MenuState{Column: 1, Row: row}
+		if menuLabelColor(t, a, "Edit") != Gray {
+			t.Fatal("Edit is not visually disabled")
+		}
+		a.key(Message{Key: "Enter"})
+		x, y, _, _ := a.menuBounds()
+		a.click(Message{X: x + 2, Y: y + 1 + row - a.Menu.Top})
+		if a.Menu == nil || a.Doc != nil || a.Busy {
+			t.Fatal("disabled Edit ran from the menu")
+		}
+		a.key(Message{Key: "Escape"})
+	}
+	keys := a.panelKeys()
+	if keys[2] != "" || keys[3] != "" || keys[4] == "" || keys[5] == "" || keys[7] == "" {
+		t.Fatal("function buttons do not reflect the selection", keys)
+	}
+	a.key(Message{Key: "F5"})
+	if a.Form == nil || !strings.Contains(a.Form.Fields[0].Label, "2 item") {
+		t.Fatal("F5 does not target the group", a.Form)
+	}
+}
+
 func TestTabSkipsHiddenPanel(t *testing.T) {
 	a, _ := visibilityFixture(t)
 	a.key(Message{Key: "F2", Meta: true})

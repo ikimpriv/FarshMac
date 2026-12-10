@@ -58,11 +58,14 @@ func dockerMetricSelection(p *Panel) []docker.Container {
 	return out
 }
 func (a *App) toggleQuickMetrics() {
+	p := &a.Panels[a.Active]
+	if !p.actionContext().allows(panelFileViewAction) {
+		return
+	}
 	if a.compactMetrics != nil {
 		a.stopCompactMetrics(true)
 		return
 	}
-	p := &a.Panels[a.Active]
 	if p.Kube != nil {
 		refs := metricSelection(p)
 		if len(refs) == 0 {

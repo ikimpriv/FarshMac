@@ -18,6 +18,13 @@ func (a *App) transferDialogTo(move, local bool) {
 		return
 	}
 	p := &a.Panels[a.Active]
+	action := panelCopyAction
+	if move {
+		action = panelMoveAction
+	}
+	if !a.requirePanelAction(p, action) {
+		return
+	}
 	other := &a.Panels[1-a.Active]
 	if local {
 		other = p
@@ -80,7 +87,7 @@ func (a *App) transferDialogTo(move, local bool) {
 		return mode
 	}
 	start := func(s string, metadata fsops.MetadataOptions, symlinks fsops.SymlinkMode) {
-		if local {
+		if local && !move {
 			if !validLocalTransferName(s) {
 				a.error(fmt.Errorf("enter a new name without a path"))
 				return
@@ -89,6 +96,10 @@ func (a *App) transferDialogTo(move, local bool) {
 		}
 		if targetEndpoint.Opener != nil && remoteTilde(s) {
 			a.Status = remoteTildeStatus
+			return
+		}
+		if local && move && (s == "" || strings.ContainsRune(s, 0)) {
+			a.error(fmt.Errorf("enter a destination name or path"))
 			return
 		}
 		workers := max(1, min(8, a.Settings.CopyWorkers))
@@ -149,6 +160,15 @@ func (a *App) transferDialogTo(move, local bool) {
 				return e
 			})
 			exists := info != nil
+			isDir := err == nil && exists && info.IsDir() && !(len(paths) == 1 && caseRename(paths[0], dst) && (!local || !strings.HasSuffix(s, "/")))
+			if err == nil && local && move {
+				createDir := !exists && strings.HasSuffix(s, "/")
+				intoDir := createDir || transferIntoDirectory(s, dst, dest, len(paths), isDir)
+				if err = validateShiftMove(destination, paths, dst, intoDir, createDir, strings.HasSuffix(s, "/"), o); err != nil {
+					destination.Close()
+					return err
+				}
+			}
 			created := false
 			if err == nil && strings.HasSuffix(s, "/") {
 				// A trailing slash names a folder, as in Far: create it and copy inside.
@@ -168,7 +188,7 @@ func (a *App) transferDialogTo(move, local bool) {
 			if err != nil && !os.IsNotExist(err) {
 				return err
 			}
-			isDir := created || err == nil && exists && info.IsDir() && !(len(paths) == 1 && caseRename(paths[0], dst))
+			isDir = created || isDir
 			if len(paths) > 1 && !isDir {
 				return fmt.Errorf("destination must be an existing directory")
 			}
@@ -206,14 +226,14 @@ func (a *App) transferDialogTo(move, local bool) {
 	}
 	displayDest := dest
 	if local {
-		displayDest = filepath.Base(paths[0])
+		displayDest = currentTransferDestination(paths)
 	}
 	if move {
 		a.form(label, []Field{{Label: fmt.Sprintf("Move %d item(s) to", len(paths)), Value: displayDest}, symlinkField}, func(fields []Field) {
 			start(fields[0].Value, fsops.MetadataOptions{}, symlinks(fields))
 		})
-		if local {
-			a.Form.Fields[0].Label = "New name (1 item)"
+		if local && len(paths) == 1 {
+			a.Form.Fields[0].Label = "New name or destination folder"
 		}
 		a.Form.Primary = "Move"
 		a.Form.Selected = a.Settings.SelectDialogInput
@@ -263,7 +283,7 @@ func (a *App) archiveRemoteTarget() bool {
 }
 
 func (a *App) archiveCreate() {
-	if a.remoteUnsupported() || a.archiveRemoteTarget() {
+	if !a.requireFilePanel() || a.remoteUnsupported() || a.archiveRemoteTarget() {
 		return
 	}
 	if a.archiveReadOnly() {
@@ -317,10 +337,13 @@ func archiveCandidate(dst string) string {
 	}
 }
 func (a *App) archiveExtract() {
-	if a.remoteUnsupported() || a.archiveRemoteTarget() {
+	if !a.requireFilePanel() || a.remoteUnsupported() || a.archiveRemoteTarget() {
 		return
 	}
 	p := &a.Panels[a.Active]
+	if !a.requireSingleItem(p) {
+		return
+	}
 	path := p.Current()
 	if p.Archive != nil {
 		path = p.Archive.Path
@@ -350,10 +373,13 @@ func (a *App) archiveExtractPath(src string) {
 	})
 }
 func (a *App) archiveCommands() {
-	if a.remoteUnsupported() {
+	if !a.requireFilePanel() || a.remoteUnsupported() {
 		return
 	}
 	p := &a.Panels[a.Active]
+	if !a.requireSingleItem(p) {
+		return
+	}
 	path := p.Current()
 	if p.Archive != nil {
 		path = p.Archive.Path

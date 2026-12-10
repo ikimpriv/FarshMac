@@ -14,6 +14,9 @@ type panelViewReturn struct {
 }
 
 func (a *App) toggleOtherView(view string) {
+	if !a.Panels[a.Active].actionContext().allows(panelFileViewAction) {
+		return
+	}
 	if a.compactMetrics != nil && a.compactMetrics.index == 1-a.Active {
 		a.stopCompactMetrics(true)
 		if view == "Quick view" {
@@ -76,11 +79,18 @@ func (a *App) appendPanelValue(value string) {
 	a.Command += terminal.Quote(value) + " "
 }
 func (a *App) currentTransfer(move bool) {
+	if !a.requireFilePanel() {
+		return
+	}
 	p := &a.Panels[a.Active]
-	marked, restore := p.Marked, p.RestoreMarked
-	p.Marked = map[string]bool{}
+	action := panelSingleItemAction
+	if move {
+		action = panelRenameAction
+	}
+	if !a.requirePanelAction(p, action) {
+		return
+	}
 	a.transferDialogTo(move, true)
-	p.Marked, p.RestoreMarked = marked, restore
 }
 func (a *App) farPanelKey(m Message) bool {
 	p := &a.Panels[a.Active]
@@ -271,14 +281,14 @@ func (a *App) farPanelKey(m Message) bool {
 			a.insertFilename()
 			return true
 		case "f":
-			if a.requireFilePanel() {
+			if a.requireFilePanel() && a.requireSingleItem(p) {
 				a.appendPanelValue(p.Current())
 			}
 			return true
 		case ";":
 			if other := &a.Panels[1-a.Active]; other.filePanelHidden() {
 				a.Status = "Other panel does not show files"
-			} else {
+			} else if a.requireSingleItem(other) {
 				a.appendPanelValue(other.Current())
 			}
 			return true
@@ -289,7 +299,7 @@ func (a *App) farPanelKey(m Message) bool {
 			other := &a.Panels[1-a.Active]
 			if other.filePanelHidden() {
 				a.Status = "Other panel does not show files"
-			} else if len(other.Entries) > 0 {
+			} else if a.requireSingleItem(other) && len(other.Entries) > 0 {
 				a.appendPanelValue(other.Entries[other.Cursor].Name)
 			}
 		} else {

@@ -15,7 +15,7 @@ func (a *App) Draw() *Grid {
 	for _, section := range a.menuSections() {
 		g.Text(section.X, 0, section.Name, Black, Cyan, len(section.Name))
 	}
-	brand := "FarshMac 0.29.0"
+	brand := "FarshMac 0.30.0"
 	if g.W >= 70 {
 		g.Text(g.W-len(brand)-2, 0, brand, Black, Cyan, len(brand))
 	}
@@ -31,6 +31,9 @@ func (a *App) Draw() *Grid {
 	status := a.Status
 	if status == "" {
 		status = "Tab Switch panel   Space Select   ⌘O Terminal   ⌘⌥0…9 Bookmark"
+		if a.Panels[a.Active].filePanelHidden() {
+			status = "Tab Switch panel   F11 Panel menu   ⌘O Terminal"
+		}
 	}
 	g.Text(0, g.H-3, fitStatus(status, g.W), Gray, Black, g.W)
 	promptPath := a.Panels[a.Active].Path
@@ -44,8 +47,7 @@ func (a *App) Draw() *Grid {
 	g.Text(0, g.H-2, tail(prompt, g.W-1), Gray, Black, g.W-1)
 	cursor := min(len([]rune(prompt)), g.W-1)
 	g.Set(cursor, g.H-2, "▌", Gray, Black)
-	active := &a.Panels[a.Active]
-	labels := active.backend().KeyBar(active, a.mods)
+	labels := a.panelKeys()
 	if a.Settings.ShowKeys {
 		for i, label := range labels {
 			x := i * g.W / 10

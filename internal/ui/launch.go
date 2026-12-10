@@ -101,6 +101,9 @@ func (a *App) openSystemSelected() {
 		return
 	}
 	p := &a.Panels[a.Active]
+	if !a.requireSingleItem(p) {
+		return
+	}
 	if !p.can(capSystemOpen) {
 		a.Status = "Copy remote files to a local panel before opening them with macOS"
 		return
@@ -122,12 +125,22 @@ func (a *App) openConfigured(edit, alternate, forceInternal bool) {
 	if !a.requireFilePanel() {
 		return
 	}
-	p0 := &a.Panels[a.Active]
-	if !edit && len(p0.Entries) > 0 && p0.Entries[p0.Cursor].Dir && p0.can(capFolderSize) {
+	p := &a.Panels[a.Active]
+	action := panelSingleItemAction
+	if !edit && !alternate && !forceInternal {
+		action = panelViewItemAction
+	}
+	if !a.requirePanelAction(p, action) {
+		return
+	}
+	if action == panelViewItemAction && p.actionContext().count > 1 {
 		a.folderSize()
 		return
 	}
-	p := &a.Panels[a.Active]
+	if !edit && len(p.Entries) > 0 && p.Entries[p.Cursor].Dir && p.can(capFolderSize) {
+		a.folderSize()
+		return
+	}
 	if p.backend().Open(a, p, edit) {
 		return
 	}
@@ -177,6 +190,11 @@ func (a *App) enterFile() {
 	}
 
 	p := &a.Panels[a.Active]
+	// Enter on a directory changes the panel location. Enter on a file
+	// activates an item and must respect the file selection.
+	if (len(p.Entries) == 0 || !p.Entries[p.Cursor].Dir) && !a.requireSingleItem(p) {
+		return
+	}
 	if p.backend().Enter(a, p) {
 		return
 	}

@@ -899,21 +899,25 @@ func (kubeBackend) Key(a *App, p *Panel, m Message) bool {
 	return true
 }
 func (kubeBackend) MenuSection(a *App, p *Panel) *menuSection {
+	context := p.actionContext()
+	single := func(label, shortcut string, run func()) menuItem {
+		return context.item(panelSingleItemAction, label, shortcut, run)
+	}
 	return &menuSection{Name: "Kubernetes", Items: []menuItem{
 		{"Toggle cluster-level resources", "⌘⇧.", func() { a.toggleKubeClusterScope(p) }},
 		{"Live metrics and charts…", "", func() { a.openPodMetrics(p) }},
-		{"Logs…", "⇧F3", func() { a.kubeLogs(p, false) }},
-		{"Follow logs in terminal", "⌥F3", func() { a.kubeLogs(p, true) }},
-		{"Describe", "⇧F4", func() { a.kubeDescribe(p) }},
+		single("Logs…", "⇧F3", func() { a.kubeLogs(p, false) }),
+		single("Follow logs in terminal", "⌥F3", func() { a.kubeLogs(p, true) }),
+		single("Describe", "⇧F4", func() { a.kubeDescribe(p) }),
 		{"Attach ephemeral container…", "", func() { a.ephemeralChoices(p) }},
-		{"PodToast live monitor", "", func() { a.podToastMonitor(p) }},
-		{"PodToast snapshot", "", func() { a.podToastSnapshot(p) }},
-		{"PodToast network / HTTP load test…", "", func() { a.podToastProbe(p) }},
-		{"Open shell in container", "", func() { a.kubeShell(p) }},
+		single("PodToast live monitor", "", func() { a.podToastMonitor(p) }),
+		single("PodToast snapshot", "", func() { a.podToastSnapshot(p) }),
+		single("PodToast network / HTTP load test…", "", func() { a.podToastProbe(p) }),
+		single("Open shell in container", "", func() { a.kubeShell(p) }),
 		{"Copy / export…", "F5", func() { a.transferDialog(false) }},
 		{"Move resources…", "F6", func() { a.transferDialog(true) }},
-		{"Local copy…", "⇧F5", func() { a.currentTransfer(false) }},
-		{"Local rename…", "⇧F6", func() { a.currentTransfer(true) }},
+		single("Local copy…", "⇧F5", func() { a.currentTransfer(false) }),
+		context.item(panelRenameAction, "Local rename…", "⇧F6", func() { a.currentTransfer(true) }),
 		{"Refresh snapshot", "⌘R", func() { a.rereadPanel(a.Active) }},
 		{"Switch context…", "", func() { a.kubeConnectionForm(a.Active, p.Kube.profile) }},
 		{"Disconnect", "", func() { a.disconnectRemote(a.Active) }},

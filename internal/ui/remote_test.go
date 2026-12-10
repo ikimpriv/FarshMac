@@ -337,7 +337,7 @@ func TestRemoteCopyAsksMetadataOncePerOperation(t *testing.T) {
 		a.Poll()
 		if a.Form != nil && a.Form.Title == "Cannot preserve metadata" {
 			asked++
-			if strings.Join(a.Form.Choice, ",") != "Continue,Cancel" || !strings.Contains(a.Form.Message, "keep only mode and modification time") {
+			if strings.Join(a.Form.Choice, ",") != "Continue,Cancel" || !strings.Contains(a.Form.Message, "preserve modification time and permissions where supported") {
 				t.Fatalf("notice %q: %s", a.Form.Choice, a.Form.Message)
 			}
 			chooseOperation(t, a, "Continue")

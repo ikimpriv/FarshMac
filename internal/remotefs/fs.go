@@ -1,4 +1,4 @@
-// Package remotefs provides operation-scoped FTP/SFTP sessions. A session is
+// Package remotefs provides operation-scoped FTP, SFTP and SMB sessions. A session is
 // owned by one worker; cancellation closes its control and data connections.
 package remotefs
 
@@ -19,6 +19,7 @@ import (
 type Config struct {
 	Protocol, Host, User, Directory, KeyFile string
 	Port                                     int
+	Share                                    string `json:",omitempty"` // SMB tree, separate from its internal path.
 	Password                                 string `json:"-"`
 	KeyPassphrase                            string `json:"-"`
 	HostKey                                  []byte `json:"-"` // Explicitly trusted for this connection only.
@@ -34,8 +35,8 @@ func Parse(address, user string) (Config, error) {
 	if u.Scheme == "ssh" {
 		u.Scheme = "sftp"
 	}
-	if u.Scheme != "sftp" && u.Scheme != "ftp" && u.Scheme != "ftps" {
-		return Config{}, fmt.Errorf("use sftp://host, ftp://host or ftps://host")
+	if u.Scheme != "sftp" && u.Scheme != "ftp" && u.Scheme != "ftps" && u.Scheme != "smb" {
+		return Config{}, fmt.Errorf("use sftp://host, ftp://host, ftps://host or smb://host/share")
 	}
 	if u.Hostname() == "" || u.RawQuery != "" || u.Fragment != "" {
 		return Config{}, fmt.Errorf("invalid server address")
@@ -49,6 +50,8 @@ func Parse(address, user string) (Config, error) {
 	port := 21
 	if u.Scheme == "sftp" {
 		port = 22
+	} else if u.Scheme == "smb" {
+		port = 445
 	}
 	if u.Port() != "" {
 		port, err = strconv.Atoi(u.Port())
@@ -64,6 +67,16 @@ func Parse(address, user string) (Config, error) {
 	if strings.ContainsAny(c.Host+c.User+c.Directory, "\x00\r\n") {
 		return Config{}, fmt.Errorf("invalid control character in address")
 	}
+	if c.Protocol == "smb" {
+		share, folder, _ := strings.Cut(strings.TrimPrefix(u.Path, "/"), "/")
+		if u.Path != "" && u.Path != "/" && !validSMBShare(share) {
+			return Config{}, fmt.Errorf("invalid SMB share name")
+		}
+		if _, err := smbPath(folder); err != nil {
+			return Config{}, err
+		}
+		c.Share, c.Directory = share, path.Clean("/"+folder)
+	}
 	if c.Host, err = hostToASCII(c.Host); err != nil {
 		return Config{}, err
 	}
@@ -73,11 +86,17 @@ func Parse(address, user string) (Config, error) {
 // ServerURL keeps the username in the separate form field and escapes paths.
 func (c Config) ServerURL() string {
 	u := url.URL{Scheme: c.Protocol, Host: c.Address(), Path: c.Directory}
+	if c.Protocol == "smb" {
+		u.Path = path.Join("/", c.Share, c.Directory)
+	}
 	return u.String()
 }
 func (c Config) Address() string { return net.JoinHostPort(c.Host, strconv.Itoa(c.Port)) }
 func (c Config) Label() string {
 	u := url.URL{Scheme: c.Protocol, Host: c.Address()}
+	if c.Protocol == "smb" && c.Share != "" {
+		u.Path = "/" + c.Share
+	}
 	if c.User != "" {
 		u.User = url.User(c.User)
 	}
@@ -124,6 +143,9 @@ func FollowDir(f FS, p string, info os.FileInfo) os.FileInfo {
 }
 
 func (c Config) Dial(ctx context.Context) (FS, error) {
+	if c.Protocol == "smb" {
+		return c.dialSMB(ctx)
+	}
 	if c.Protocol == "sftp" {
 		return c.dialSFTP(ctx)
 	}

@@ -429,6 +429,9 @@ func (a *App) saveAsThen(d *Document, done func()) {
 	})
 }
 func (a *App) newFile() {
+	if !a.requireFilePanel() {
+		return
+	}
 	p := &a.Panels[a.Active]
 	if p.served() {
 		a.newRemoteFile(p)

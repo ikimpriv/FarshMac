@@ -70,15 +70,16 @@ func (a *App) startPodToast(p *Panel) {
 }
 func (a *App) startPodToastPreset(p *Panel, preset EphemeralPreset) {
 	preset.Options.Image = preferredPodToastImage(preset.Options.Image)
-	if targets := kubeContextTargets(p); len(targets) > 1 {
+	targets := kubeContextTargets(p)
+	if len(targets) > 1 {
 		a.batchEphemeralForm(p, preset, targets)
 		return
 	}
-	ref, ok := podToastTarget(p)
-	if !ok {
+	if len(targets) == 0 {
 		a.Status = "PodToast: select a pod or enter a container"
 		return
 	}
+	ref := targets[0]
 	k := p.Kube
 	a.backgroundTask("Reading pod containers", func(o *fsops.Operation) (func(), func(), error) {
 		pod, err := k.client.Pod(o.Context(), ref.Namespace, ref.Pod)
@@ -298,6 +299,9 @@ func (a *App) podToastClient(p *Panel) (*podtoast.Client, bool) {
 	return c, true
 }
 func (a *App) podToastSnapshot(p *Panel) {
+	if !a.requireSingleItem(p) {
+		return
+	}
 	c, ok := a.podToastClient(p)
 	if !ok {
 		return
@@ -325,6 +329,9 @@ func (s *toastMonitorStream) Write(b []byte) error {
 	return s.logStream.Write(b)
 }
 func (a *App) podToastMonitor(p *Panel) {
+	if !a.requireSingleItem(p) {
+		return
+	}
 	c, ok := a.podToastClient(p)
 	if !ok {
 		return
@@ -344,6 +351,9 @@ func (a *App) podToastMonitor(p *Panel) {
 	a.startForeign(&toastMonitorStream{stream}, "PodToast monitor · Esc stops", nil)
 }
 func (a *App) podToastProbe(p *Panel) {
+	if !a.requireSingleItem(p) {
+		return
+	}
 	ref, ok := podToastTarget(p)
 	if !ok {
 		return

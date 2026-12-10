@@ -90,6 +90,9 @@ func materializeSelection(p Panel, paths []string, o *fsops.Operation) ([]string
 }
 func (a *App) nativeSelectedFiles(kind string) {
 	p := &a.Panels[a.Active]
+	if !a.requirePanelAction(p, panelCopyAction) {
+		return
+	}
 	paths := p.Selected()
 	if len(paths) == 0 {
 		return
@@ -138,6 +141,9 @@ func (a *App) finishNativeFileAction(m Message) {
 }
 func (a *App) archiveSelectionMenu() {
 	p := &a.Panels[a.Active]
+	if !a.requirePanelAction(p, panelCopyAction) {
+		return
+	}
 	paths := p.Selected()
 	if len(paths) == 0 {
 		return

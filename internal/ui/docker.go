@@ -564,6 +564,9 @@ type dockerAgentFS struct {
 }
 
 func (f dockerAgentFS) Close() error { return f.agent.Close() }
+func (f dockerAgentFS) Canonical(name string) (string, error) {
+	return canonicalDirectory(f.FS, name)
+}
 func (f dockerAgentFS) CopyFile(a, b, previous string) error {
 	return f.FS.(interface {
 		CopyFile(string, string, string) error

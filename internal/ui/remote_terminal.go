@@ -58,5 +58,8 @@ func remoteShellDescription(c remotefs.Config) string {
 	if c.Protocol == "sftp" {
 		return "Cmd+O: SSH shell on this server"
 	}
+	if c.Protocol == "smb" {
+		return "SMB file sharing · no remote shell"
+	}
 	return "Shell unavailable over FTP/FTPS; use SFTP/SSH"
 }

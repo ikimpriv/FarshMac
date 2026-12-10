@@ -9,15 +9,15 @@
 
 A native macOS file manager written in Go, inspired by the keyboard-driven workflow and appearance of [Far Manager](https://www.farmanager.com/).
 
-**Version 0.29.0 · macOS 12+ · Apple Silicon and Intel**
+**Version 0.30.0 · macOS 12+ · Apple Silicon and Intel**
 
-**New in 0.29.0:** Quick Live Metrics charts for Blaize GSP and NVIDIA, saved bookmarks shared across windows, and embedded-data tools in the YAML editor. See the [release notes](docs/releases/v0.29.0.md).
+**New in 0.30.0:** Direct SMB2/3 connections without system mounting, batch moves with Shift+F6, and menus that follow the active panel and selection. See the [release notes](docs/releases/v0.30.0.md).
 
 **AI Spaces (experimental).** Open **Alt+F1 / Alt+F2 → AI Spaces** to organize project environments and retained Claude Code / Codex consoles. Choose predefined or custom roles, attach local project folders, connect agents through MCP messages, and review recorded test results and token usage. Writes through live references change the backing files. Removing an entry from an Env hides or detaches it. See the [AI Spaces workflow](docs/AI_SPACES_WORKFLOW.md).
 
 **File context menu (F11 / Alt+Enter):** compose a message with attachments in the macOS Mail sharing service, create a ZIP / tar.gz / tar.bz2 archive, or choose an installed application compatible with all selected files. FarshMac does not send email itself. Remote files are staged locally for external applications and retained until the FarshMac window closes.
 
-**Connections:** Left / Right and Alt+F1 / Alt+F2 include FTP/SFTP, Kubernetes and Docker connection actions. The Recent connections section shows 15 entries, newest first regardless of connection type; older connection locations remain saved. Choosing a recent connection starts restoration directly, without opening its settings form. The last folder and cursor are restored when available.
+**Connections:** Left / Right and Alt+F1 / Alt+F2 include SMB, FTP/SFTP, Kubernetes and Docker. The 15 most recently used connections appear first. Choose one to restore the last folder and cursor. A password-based SMB connection prompts for its password after relaunch.
 
 **Pod context menu:** Alt+Enter / F11 → Attach ephemeral container… selects PodToast, a saved launch preset, or a new image with configurable access and startup options. Alt+F9 maximizes/restores the window.
 
@@ -31,7 +31,7 @@ FarshMac uses a Cocoa window and an offline WebKit/xterm.js interface. It is an 
 
 ## Download
 
-[**Download the latest preview →**](https://github.com/ikimpriv/FarshMac/releases/tag/v0.29.0)
+[**Download the latest preview →**](https://github.com/ikimpriv/FarshMac/releases/tag/v0.30.0)
 
 Unzip the universal macOS archive and move **FarshMac.app** to Applications. Apple Silicon and Intel executables are included. The release includes a SHA-256 checksum.
 
@@ -44,7 +44,7 @@ Unzip the universal macOS archive and move **FarshMac.app** to Applications. App
 - Internal viewer and editor, Chroma syntax highlighting, autoindent, search, and external application integration.
 - On-demand iCloud / macOS File Provider materialization for F3, F4 and Quick view. Esc cancels FarshMac’s wait; the provider may continue its download in the background.
 - ZIP, TAR, compressed TAR, and other archive formats; enter archives as folders and copy files out.
-- FTP, FTPS, and SFTP panels, saved connection profiles, configurable parallel copying, and a persistent SSH terminal for SFTP panels.
+- SMB2/3, FTP, FTPS, and SFTP panels, saved connection profiles, configurable parallel copying, and a persistent SSH terminal for SFTP panels.
 - Kubernetes panels (client-go, no kubectl needed): namespaces, resource types and objects as folders, manifests in the viewer/editor, logs, describe, container file systems and commands run inside containers.
 - Live pod metrics dashboards: discover Prometheus endpoints and PodToast, search and overlay series, normalize charts, and detach an independent window. See [Metrics](docs/METRICS.md).
 - Trash by default, explicit permanent deletion, cancellable background operations, and copy metadata options.
@@ -99,7 +99,9 @@ Most ⌘ shortcuts also work with Ctrl (handy on external keyboards). Ctrl-only:
 | F3 / F4 | View / edit; F3 on an image or PDF opens a graphical view (black background, picture centred, Esc closes); F3 on a folder calculates selected folder sizes, F4 on a folder opens File attributes |
 | Alt+F3 / Alt+F4 | Alternate viewer / editor; Cmd+Shift+F3 / Cmd+Shift+F4 force the internal one |
 | F5 / F6 / F7 | Copy / move / make folder (asks before overwriting; a new destination ending in `/` is created as a folder) |
-| Shift+F5 / Shift+F6 | Enter a new name to copy / rename the current item in the same folder or namespace (local, FTP/SFTP, container files, Kubernetes resources) |
+| Shift+F5 | Copy the current item under a new name in the same folder or namespace |
+| Shift+F6 | Rename one item or move the selection to a folder in the active filesystem. Use `..` for the parent folder. On Kubernetes resources, rename the current object in its namespace. |
+| Left / Right | First / last item in Full, Wide and Detailed. Previous / next column in Brief and Medium. |
 | Alt+F6 | Create a symbolic link (relative by default) or hard link; naming an existing folder creates the link inside it |
 | F8 | Move to Trash |
 | Shift+F8 / Shift+Delete | Delete permanently (always asks) |
@@ -163,7 +165,9 @@ The cluster is shown as folders: `/` lists namespaces, a namespace lists resourc
 
 Shift+F5 copies the current resource under a new name in the same namespace; Shift+F6 renames it by creating a new object and deleting the original. F6 between Kubernetes resource panels moves selected resources to the destination namespace or cluster. These operations use the same resource abstraction for built-in kinds and CRs. Existing names are not overwritten by rename/move. A move deletes the source only after the destination is created, with UID/resourceVersion preconditions; if deletion fails, both objects remain and an error is shown. Moves are not atomic, and owned resources remain orphaned rather than being deleted or silently reparented. Namespace rename/move is not supported.
 
-F5/F6 use the other panel as their destination, including local volumes, FTP/SFTP and container filesystems. Cross-filesystem moves copy before deleting the source; a failed or skipped copy retains its source. Shift+F5/F6 accept a name only and cannot change the destination folder or namespace.
+F5/F6 use the other panel as their destination, including local volumes, SMB, FTP/SFTP and container filesystems. Cross-filesystem moves copy before deleting the source. A failed or skipped copy retains its source. Shift+F5 copies one item under a new name. Shift+F6 accepts a name or a destination folder in the active filesystem.
+
+Open **Alt+F1 / Alt+F2 → SMB connections…** and enter a server name or an address such as `smb://server/share/folder`. A server-only address lists visible disk shares. Use an explicit share name when a server restricts listing. FarshMac connects directly over SMB2/3 without mounting a volume in macOS. It saves the server, user, share and last location. Passwords stay in memory, and authenticated SMB sessions require message signing. A domain account can be entered as `DOMAIN\user`.
 
 When both filesystem panels point to the same pod/container, file contents are copied inside the container and moves use its `mv`; no file payload is downloaded to the Mac. The same applies to Shift+F5/F6. Collision handling, staged publication, metadata options, progress and cancellation still apply. Archive panels remain read-only.
 

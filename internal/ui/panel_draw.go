@@ -18,6 +18,14 @@ func panelColumns(p *Panel) int {
 	return 1
 }
 
+func (p *Panel) endKeysView() bool {
+	switch p.View {
+	case "", "Full", "Wide", "Detailed":
+		return true
+	}
+	return false
+}
+
 // Column geometry belongs to the view, not to an individual row's values.
 func panelExtraWidth(view string, width int) int {
 	preferred := 24 // size (9), space, modified timestamp (14)

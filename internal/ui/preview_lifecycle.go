@@ -14,7 +14,7 @@ func (a *App) quickPreviewTarget() string {
 			continue
 		}
 		source := &a.Panels[1-i]
-		if source.load != nil || len(source.Entries) == 0 || source.Cursor < 0 || source.Cursor >= len(source.Entries) {
+		if source.filePanelHidden() || source.load != nil || len(source.Entries) == 0 || source.Cursor < 0 || source.Cursor >= len(source.Entries) {
 			return ""
 		}
 		e := source.Entries[source.Cursor]

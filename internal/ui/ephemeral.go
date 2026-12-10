@@ -21,15 +21,19 @@ type EphemeralPreset struct {
 }
 
 func (a *App) panelContextMenu() {
+	if name, items := a.auxiliaryMenu(); items != nil {
+		labels := make([]string, len(items))
+		for i, item := range items {
+			labels[i] = item.Label
+		}
+		a.choose(name, labels, func(i int) { items[i].Run() })
+		return
+	}
 	p := &a.Panels[a.Active]
 	// A single marked item is the target even when the cursor is elsewhere.
-	if selected := p.Selected(); len(selected) == 1 {
-		for i, e := range p.Entries {
-			if e.Name == path.Base(selected[0]) {
-				p.Cursor = i
-				break
-			}
-		}
+	context := p.actionContext()
+	if context.count == 1 {
+		p.Cursor = context.first
 	}
 	multiFiles := p.fileContextActions() && len(p.Selected()) > 1
 	items := []menuItem{}
@@ -42,7 +46,7 @@ func (a *App) panelContextMenu() {
 			items = append(items, menuItem{"Quick Live Metrics", "⌃⇧Q", a.toggleQuickMetrics})
 		}
 	}
-	if p.fileContextActions() && len(p.Selected()) > 0 {
+	if p.fileContextActions() && context.allows(panelCopyAction) && len(p.Selected()) > 0 {
 		items = append(items, menuItem{"Send by Email…", "", func() { a.nativeSelectedFiles("email") }}, menuItem{"Create archive…", "", a.archiveSelectionMenu}, menuItem{"Open In…", "", func() { a.nativeSelectedFiles("openIn") }})
 	}
 	if p.Kube != nil && !multiFiles {
@@ -131,15 +135,16 @@ func (a *App) rememberEphemeral(preset EphemeralPreset) {
 	}
 }
 func (a *App) ephemeralForm(p *Panel, preset EphemeralPreset) {
-	if targets := kubeContextTargets(p); len(targets) > 1 {
+	targets := kubeContextTargets(p)
+	if len(targets) > 1 {
 		a.batchEphemeralForm(p, preset, targets)
 		return
 	}
-	ref, ok := podToastTarget(p)
-	if !ok {
+	if len(targets) == 0 {
 		a.Status = "Select a pod or container"
 		return
 	}
+	ref := targets[0]
 	k := p.Kube
 	a.backgroundTask("Reading pod containers", func(op *fsops.Operation) (func(), func(), error) {
 		pod, err := k.client.Pod(op.Context(), ref.Namespace, ref.Pod)

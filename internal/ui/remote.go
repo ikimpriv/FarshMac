@@ -141,8 +141,12 @@ func (a *App) networkMenu() {
 	a.loadConnectionProfiles()
 	a.loadKubeProfiles()
 	choices := []string{"New FTP / SFTP connection…", "New Kubernetes cluster…"}
-	profiles := append([]remotefs.Config(nil), a.Settings.RemoteConnections...)
-	for _, c := range profiles {
+	var profiles []remotefs.Config
+	for _, c := range a.Settings.RemoteConnections {
+		if c.Protocol == "smb" {
+			continue
+		}
+		profiles = append(profiles, c)
 		choices = append(choices, c.Label()+c.Directory)
 	}
 	clusters := append([]kube.Profile(nil), a.Settings.KubeProfiles...)
@@ -193,18 +197,7 @@ func (a *App) networkMenu() {
 			return true
 		}
 		profile := profiles[i-first]
-		a.confirm("Delete connection profile", "Remove "+profile.Label()+profile.Directory+" from connections.json?", []string{"Delete", "Cancel"}, func(i int) {
-			if i != 0 {
-				a.networkMenu()
-				return
-			}
-			if err := a.deleteConnectionProfile(profile); err != nil {
-				a.Status = "Profile not deleted: " + err.Error()
-				return
-			}
-			a.networkMenu()
-			a.Status = "Deleted " + profile.Label() + profile.Directory
-		})
+		a.confirmDeleteConnectionProfile(profile, a.networkMenu)
 		return true
 	}
 }
@@ -216,6 +209,10 @@ func (a *App) connectionDialog(c remotefs.Config) {
 // connectionForm keeps passwords only in this form's memory, so Edit after a
 // failed attempt does not make the user type them again.
 func (a *App) connectionForm(index int, c remotefs.Config, focus int) {
+	if c.Protocol == "smb" {
+		a.smbConnectionForm(index, c, a.requestedRestore, a.restoreNextConnection, focus)
+		return
+	}
 	a.requestedRestore = nil
 	address := "sftp://"
 	if c.Host != "" {
@@ -265,6 +262,10 @@ func (a *App) plainFTPAccepted(c remotefs.Config) bool {
 	return false
 }
 func (a *App) connectRemote(index int, c remotefs.Config) {
+	if c.Protocol == "smb" && c.Share == "" {
+		a.discoverSMBShares(index, c)
+		return
+	}
 	if c.Protocol == "ftp" && !a.plainFTPAccepted(c) {
 		var f *Form
 		a.confirm("Plain FTP", "Passwords and files are sent unencrypted. Continue?", []string{"Continue", "Cancel"}, func(i int) {
@@ -302,9 +303,18 @@ func (a *App) connectRemoteChecked(index int, c remotefs.Config) {
 			if o.Check() != nil || errors.Is(err, context.Canceled) {
 				return nil, nil, err
 			}
-			return func() { a.connectFailed(index, c, err) }, nil, nil
+			return func() {
+				if c.Protocol == "smb" {
+					a.smbConnectFailed(index, c, requested, restore, err)
+				} else {
+					a.connectFailed(index, c, err)
+				}
+			}, nil, nil
 		}
 		return func() {
+			if a.compactMetrics != nil && a.compactMetrics.index == index {
+				a.stopCompactMetrics(true)
+			}
 			p := &a.Panels[index]
 			a.configurePanel(index)
 			p.cancelPanelLoad()
@@ -324,11 +334,18 @@ func (a *App) connectRemoteChecked(index int, c remotefs.Config) {
 			p.Archive = nil
 			p.Async = true
 			p.View = "Full"
+			p.Hidden = false
 			p.states = nil
 			p.Marked = map[string]bool{}
 			p.Path = c.Directory
 			p.Cursor = 0
 			p.Offset = 0
+			if c.Protocol == "smb" && c.User != "" {
+				if a.smbPasswords == nil {
+					a.smbPasswords = map[string]string{}
+				}
+				a.smbPasswords[c.Label()] = c.Password
+			}
 			saveErr := a.saveConnectionProfile(c)
 			a.error(p.Load(c.Directory))
 			if restore {
@@ -538,24 +555,36 @@ func (a *App) remoteMoveBetweenTo(source, target Panel, local bool) {
 	if len(paths) == 0 {
 		return
 	}
+	if local {
+		a.Panels[a.Active].RestoreMarked = cloneMarks(source.Marked)
+	}
 	dest := target.Path
 	if len(paths) == 1 {
 		dest = filepath.Join(dest, filepath.Base(paths[0]))
 	}
 	display, prompt := dest, "Destination on the same server"
 	if local {
-		display, prompt = filepath.Base(paths[0]), "New name"
+		display = currentTransferDestination(paths)
+		prompt = "New name or destination folder"
+		if len(paths) > 1 {
+			prompt = fmt.Sprintf("Move %d items to folder", len(paths))
+		}
 	}
 	a.prompt("Remote move / rename", prompt, display, func(value string) {
-		if local && !validLocalTransferName(value) {
-			a.error(fmt.Errorf("enter a new name without a path"))
-			return
-		}
 		if remoteTilde(value) {
 			a.Status = remoteTildeStatus
 			return
 		}
 		dst := expand(value, target.Path)
+		if local {
+			var err error
+			dst, err = shiftMoveRemotePath(value, target.Path, target.endpoint().Opener)
+			if err != nil {
+				a.error(err)
+				return
+			}
+		}
+		suggested := dest
 		if mapper, ok := endpoint.Opener.(remotefs.PathMapper); ok {
 			var err error
 			dst, err = mapper.PathFrom(target.endpoint().Opener, dst)
@@ -563,7 +592,7 @@ func (a *App) remoteMoveBetweenTo(source, target Panel, local bool) {
 				a.error(err)
 				return
 			}
-			dest, err = mapper.PathFrom(target.endpoint().Opener, dest)
+			suggested, err = mapper.PathFrom(target.endpoint().Opener, suggested)
 			if err != nil {
 				a.error(err)
 				return
@@ -584,17 +613,24 @@ func (a *App) remoteMoveBetweenTo(source, target Panel, local bool) {
 			if err != nil && !os.IsNotExist(err) {
 				return err
 			}
+			isDir := err == nil && remotefs.FollowDir(f, dst, info).IsDir() && !(len(paths) == 1 && caseRename(paths[0], dst) && (!local || !strings.HasSuffix(value, "/")))
+			if local {
+				createDir := os.IsNotExist(err) && strings.HasSuffix(value, "/")
+				intoDir := createDir || transferIntoDirectory(value, dst, suggested, len(paths), isDir)
+				if err := validateShiftMove(f, paths, dst, intoDir, createDir, strings.HasSuffix(value, "/"), o); err != nil {
+					return err
+				}
+			}
 			if os.IsNotExist(err) && strings.HasSuffix(value, "/") {
 				// A trailing slash names a folder: create it and move inside.
 				if err = o.AttemptRequired("create folder", dst, "", func() error { return f.Mkdir(dst) }); err != nil {
 					return err
 				}
-				info, err = f.Lstat(dst)
-				if err != nil {
+				if info, err = f.Stat(dst); err != nil {
 					return err
 				}
+				isDir = info.IsDir()
 			}
-			isDir := err == nil && remotefs.FollowDir(f, dst, info).IsDir() && !(len(paths) == 1 && caseRename(paths[0], dst))
 			if err == nil && !isDir && strings.HasSuffix(value, "/") {
 				return fmt.Errorf("destination is not a directory: %s", dst)
 			}
@@ -606,7 +642,7 @@ func (a *App) remoteMoveBetweenTo(source, target Panel, local bool) {
 					return err
 				}
 				to := dst
-				if transferIntoDirectory(value, dst, dest, len(paths), isDir) {
+				if transferIntoDirectory(value, dst, suggested, len(paths), isDir) {
 					to = filepath.Join(dst, filepath.Base(src))
 				}
 				if err = remotefs.Move(f, endpoint, src, to, o); err != nil {

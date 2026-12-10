@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"farshmac/internal/fsops"
+	"github.com/cloudsoda/go-smb2"
 	"github.com/pkg/sftp"
 )
 
@@ -21,7 +22,8 @@ func ConnectionLost(err error) bool {
 		return false
 	}
 	var netErr net.Error
-	if errors.As(err, &netErr) || errors.Is(err, net.ErrClosed) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.ErrClosedPipe) {
+	var smbTransport *smb2.TransportError
+	if errors.As(err, &netErr) || errors.As(err, &smbTransport) || errors.Is(err, net.ErrClosed) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.ErrClosedPipe) {
 		return true
 	}
 	if errors.Is(err, sftp.ErrSSHFxConnectionLost) || errors.Is(err, sftp.ErrSSHFxNoConnection) || errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.EPIPE) || errors.Is(err, syscall.ECONNABORTED) {

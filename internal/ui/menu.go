@@ -15,6 +15,16 @@ type menuSection struct {
 
 func (a *App) menuSections() []menuSection {
 	function := func(n int) func() { return func() { a.function(n) } }
+	context := a.Panels[a.Active].actionContext()
+	single := func(label, shortcut string, run func()) menuItem {
+		return context.item(panelSingleItemAction, label, shortcut, run)
+	}
+	fileView := func(label, shortcut string, run func()) menuItem {
+		return context.item(panelFileViewAction, label, shortcut, run)
+	}
+	fileList := func(label, shortcut string, run func()) menuItem {
+		return context.item(panelListAction, label, shortcut, run)
+	}
 	panel := func(index int) []menuItem {
 		items := []menuItem{}
 		for _, view := range []string{"Brief", "Medium", "Full", "Wide", "Detailed", "", "Info panel", "Tree panel", "Quick view"} {
@@ -42,35 +52,35 @@ func (a *App) menuSections() []menuSection {
 	sections := []menuSection{
 		{"Left", 2, panel(0)},
 		{"Files", 11, []menuItem{
-			{"Open with macOS", "⇧Enter", a.openSystemSelected},
-			{"View / folder size", "F3", function(3)}, {"Calculate all folder sizes", "⌘⌥F3", func() { a.calculateFolderSizes(true) }}, {"Edit", "F4", function(4)},
-			{"Alternate viewer", "⌥F3", func() { a.openConfigured(false, true, false) }}, {"Alternate editor", "⌥F4", func() { a.openConfigured(true, true, false) }},
-			{"Internal viewer", "⌘⇧F3", func() { a.openConfigured(false, false, true) }}, {"Internal editor", "⌘⇧F4", func() { a.openConfigured(true, false, true) }},
+			single("Open with macOS", "⇧Enter", a.openSystemSelected),
+			context.item(panelViewItemAction, "View / folder size", "F3", function(3)), {"Calculate all folder sizes", "⌘⌥F3", func() { a.calculateFolderSizes(true) }}, single("Edit", "F4", function(4)),
+			single("Alternate viewer", "⌥F3", func() { a.openConfigured(false, true, false) }), single("Alternate editor", "⌥F4", func() { a.openConfigured(true, true, false) }),
+			single("Internal viewer", "⌘⇧F3", func() { a.openConfigured(false, false, true) }), single("Internal editor", "⌘⇧F4", func() { a.openConfigured(true, false, true) }),
 			{"New file…", "⇧F4", a.newFile},
-			{"Copy…", "F5", function(5)}, {"Rename or move…", "F6", function(6)}, {"Link…", "⌥F6", a.createLink},
-			{"Make folder…", "F7", function(7)}, {"Move to Trash…", "F8", function(8)},
-			{"Delete permanently…", "⇧F8", func() { a.deleteSelected(true) }},
-			{"Create archive…", "⇧F1", a.archiveCreate}, {"Extract archive…", "⇧F2", a.archiveExtract}, {"Archive commands…", "⇧F3", a.archiveCommands},
+			context.item(panelCopyAction, "Copy…", "F5", function(5)), context.item(panelMoveAction, "Rename or move…", "F6", function(6)), single("Link…", "⌥F6", a.createLink),
+			{"Make folder…", "F7", function(7)}, context.item(panelDeleteAction, "Move to Trash…", "F8", function(8)),
+			context.item(panelDeleteAction, "Delete permanently…", "⇧F8", func() { a.deleteSelected(true) }),
+			{"Create archive…", "⇧F1", a.archiveCreate}, single("Extract archive…", "⇧F2", a.archiveExtract), single("Archive commands…", "⇧F3", a.archiveCommands),
 			{"File attributes…", "", a.fileAttributes}, {"Apply command…", "", a.applyCommand}, {"Describe files…", "", a.describeFiles},
 			{"Select group…", "Num +", func() { a.selectGroup("Select") }}, {"Deselect group…", "Num −", func() { a.selectGroup("Deselect") }},
 			{"Invert selection", "Num *", func() { a.selectGroup("Invert") }}, {"Restore selection", "⌘M", func() { a.selectGroup("Restore") }},
 		}},
 		{"Commands", 21, []menuItem{
 			{"Network connections…", "", a.networkMenu},
-			{"Quick view on/off", "⌃Q", func() { a.toggleOtherView("Quick view") }},
-			{"Quick Live Metrics", "⌃⇧Q", a.toggleQuickMetrics},
+			fileView("Quick view on/off", "⌃Q", func() { a.toggleOtherView("Quick view") }),
+			fileView("Quick Live Metrics", "⌃⇧Q", a.toggleQuickMetrics),
 			{"New window", "⌘N", func() { a.NewWindow = true }},
-			{"Find file…", "⌥F7", func() { a.findFiles(false) }}, {"Command history", "⌥F8", func() { a.historyMenu("Commands") }},
-			{"Find folder…", "", func() { a.findFiles(true) }}, {"Folder tree", "⌥F10", a.treeMenu},
+			fileList("Find file…", "⌥F7", func() { a.findFiles(false) }), {"Command history", "⌥F8", func() { a.historyMenu("Commands") }},
+			fileList("Find folder…", "", func() { a.findFiles(true) }), fileList("Folder tree", "⌥F10", a.treeMenu),
 			{"File view/edit history", "⌥F11", func() { a.historyMenu("Files") }}, {"Folder history", "⌥F12", func() { a.historyMenu("Folders") }},
-			{"Same location in other panel", "⌘=", a.matchOtherPanel},
+			fileList("Same location in other panel", "⌘=", a.matchOtherPanel),
 			{"Swap panels", "⌘U", func() { a.Panels[0], a.Panels[1] = a.Panels[1], a.Panels[0]; a.previewKey = "" }},
 			{"Panels on/off / terminal", "⌘O", a.showTerminal},
-			{"Compare folders", "", a.compareFolders}, {"User menu", "F2", a.userMenu}, {"Edit user menu…", "", a.editUserMenu},
+			fileList("Compare folders", "", a.compareFolders), single("User menu", "F2", a.userMenu), {"Edit user menu…", "", a.editUserMenu},
 			{"File associations…", "", a.fileAssociations}, {"Bookmarks…", "⌘⌥0…9", a.bookmarksMenu}, {"Edit sort groups…", "", settings("Sort groups")},
-			{"File panel filter…", "", func() { a.filterPanel(a.Active) }}, {"Screens list", "F12", a.screenMenu}, {"Last messages…", "", a.showMessages},
+			fileList("File panel filter…", "", func() { a.filterPanel(a.Active) }), {"Screens list", "F12", a.screenMenu}, {"Last messages…", "", a.showMessages},
 			{"Full screen", "⌃⌘F", func() { a.Fullscreen = true }}, {"Task list", "", a.taskList}, {"Mounted volumes", "", func() { a.volumes(a.Active) }},
-			{"Insert filename", "⌘Enter", a.insertFilename}, {"Quit", "⌘Q", a.RequestQuit},
+			single("Insert filename", "⌘Enter", a.insertFilename), {"Quit", "⌘Q", a.RequestQuit},
 		}},
 		{"Options", 34, []menuItem{
 			{"General settings…", "", settings("General settings")},
@@ -91,7 +101,9 @@ func (a *App) menuSections() []menuSection {
 		}},
 		{"Right", 46, panel(1)},
 	}
-	if extra := a.Panels[a.Active].backend().MenuSection(a, &a.Panels[a.Active]); extra != nil {
+	if name, items := a.auxiliaryMenu(); items != nil {
+		sections[1].Name, sections[1].Items = name, items
+	} else if extra := a.Panels[a.Active].backend().MenuSection(a, &a.Panels[a.Active]); extra != nil {
 		extra.X = 46
 		sections = append(sections[:4], *extra, sections[4])
 		sections[5].X = 46 + len([]rune(extra.Name)) + 2
@@ -102,7 +114,8 @@ func (a *App) menuSections() []menuSection {
 func (a *App) menuKey(m Message) {
 	menu := a.Menu
 	sections := a.menuSections()
-	items := sections[menu.Column].Items
+	section := sections[menu.Column]
+	items := section.Items
 	switch m.Key {
 	case "Escape", "F9":
 		a.Menu = nil
@@ -119,11 +132,11 @@ func (a *App) menuKey(m Message) {
 	case "Tab":
 		switch menu.Column {
 		case 0:
-			menu.Column = 4
-		case 4:
+			menu.Column = len(sections) - 1
+		case len(sections) - 1:
 			menu.Column = 0
 		default:
-			menu.Column = 4
+			menu.Column = len(sections) - 1
 			if a.Active == 1 {
 				menu.Column = 0
 			}
@@ -150,6 +163,9 @@ func (a *App) menuKey(m Message) {
 	case "PageUp":
 		menu.Row = max(0, menu.Row-a.Rows+5)
 	case "Enter":
+		if a.menuItemDisabled(section, items[menu.Row]) {
+			return
+		}
 		a.lastMenu = *menu
 		run := items[menu.Row].Run
 		a.Menu = nil
@@ -185,13 +201,14 @@ func (a *App) menuBounds() (x, y, w, h int) {
 func (a *App) menuClick(m Message) {
 	x, y, w, h := a.menuBounds()
 	if m.X > x && m.X < x+w-1 && m.Y > y && m.Y < y+h-1 {
-		items := a.menuSections()[a.Menu.Column].Items
+		section := a.menuSections()[a.Menu.Column]
+		items := section.Items
 		index := a.Menu.Top + m.Y - y - 1
 		if index < 0 || index >= len(items) {
 			return
 		}
 		item := items[index]
-		if item.Run == nil {
+		if item.Run == nil || a.menuItemDisabled(section, item) {
 			return
 		}
 		a.Menu = nil
@@ -214,15 +231,17 @@ func (a *App) drawMenu(g *Grid) {
 			break
 		}
 		item := section.Items[i]
-		if item.Run == nil {
+		if item.Label == "" {
 			g.Text(x+1, y+1+row, strings.Repeat("─", w-2), White, Cyan, w-2)
 			g.Set(x, y+1+row, "╟", White, Cyan)
 			g.Set(x+w-1, y+1+row, "╢", White, Cyan)
 			continue
 		}
 		fg, bg := uint32(White), uint32(Cyan)
+		shortcut := uint32(Yellow)
 		if a.menuItemDisabled(section, item) {
 			fg = Gray
+			shortcut = Gray
 		}
 		if i == a.Menu.Row {
 			bg = Black
@@ -233,14 +252,15 @@ func (a *App) drawMenu(g *Grid) {
 			g.Set(x+1, y+1+row, "✓", fg, bg)
 		}
 		g.Text(x+2, y+1+row, label, fg, bg, w-4-len([]rune(item.Shortcut)))
-		g.Text(x+w-11, y+1+row, item.Shortcut, Yellow, bg, 9)
+		g.Text(x+w-11, y+1+row, item.Shortcut, shortcut, bg, 9)
 	}
 }
 
-// menuItemDisabled marks commands that the active (or, for Left/Right, the
-// selected) panel cannot run because it is remote or an archive. They stay
-// selectable and still explain why when run (P5-14).
+// menuItemDisabled also checks capabilities that depend on the backend.
 func (a *App) menuItemDisabled(section menuSection, item menuItem) bool {
+	if item.Run == nil {
+		return true
+	}
 	label := strings.TrimPrefix(item.Label, "✓ ")
 	switch section.Name {
 	case "Left", "Right":
@@ -255,6 +275,8 @@ func (a *App) menuItemDisabled(section menuSection, item menuItem) bool {
 			return !p.can(capInfo)
 		case "Tree panel":
 			return !p.can(capTree)
+		case "Sort modes…":
+			return p.filePanelHidden()
 		}
 		return false
 	}

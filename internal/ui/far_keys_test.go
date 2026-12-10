@@ -85,21 +85,25 @@ func TestFarSortRangeAndCurrentCopy(t *testing.T) {
 		t.Fatal(p.Marked)
 	}
 	a.key(Message{Key: "F5", Shift: true})
-	if a.Form == nil || !strings.Contains(a.Form.Fields[0].Label, "1 item") {
-		t.Fatal("Shift F5 ignored marks incorrectly")
+	if a.Form != nil || a.Status != "This command requires a single item" {
+		t.Fatal("Shift+F5 must be disabled for multiple marks", a.Form, a.Status)
 	}
-	a.key(Message{Key: "Escape"})
 	if !p.Marked["a.txt"] {
 		t.Fatal("Shift F5 erased selection")
 	}
 	a.key(Message{Key: "Enter", Ctrl: true})
-	if !strings.Contains(a.Command, "c.txt") {
-		t.Fatal("Ctrl Enter", a.Command)
+	if a.Command != "" || a.Status != "This command requires a single item" {
+		t.Fatal("Ctrl+Enter must not silently use the cursor", a.Command, a.Status)
 	}
 	a.Command = ""
 	a.key(Message{Key: "Insert", Ctrl: true})
 	if a.Clipboard == nil || !strings.Contains(*a.Clipboard, "a.txt") {
 		t.Fatal("copy names")
+	}
+	delete(p.Marked, "b.go")
+	a.key(Message{Key: "F5", Shift: true})
+	if a.Form == nil || a.Form.Fields[0].Value != "a.txt" {
+		t.Fatal("Shift+F5 should use the one marked item", a.Form)
 	}
 }
 
